@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Cinema hall · Seat view demo</title>
+  <meta name="description" content="Prototype: pick any seat in a cinema hall and see the screen from it in 3D.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="cinema.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene" aria-label="3D model of the cinema hall. Click a seat to see the screen from it."></canvas>
+  <div id="real" class="real" hidden aria-live="polite">
+    <img class="real-bg" alt="">
+    <img class="real-lq" alt="">
+    <img class="real-hd" alt="Rendered view of the screen from the chosen seat">
+  </div>
+  <div id="loading" class="loading">Dimming the lights…</div>
+
+  <header class="brand">
+    <p class="eyebrow">Seat view demo</p>
+    <h1>Standard hall</h1>
+    <p class="sub">A standard cinema hall · <span id="seat-total"></span> seats</p>
+  </header>
+
+  <nav class="views" aria-label="Camera">
+    <button id="btn-top" type="button">Top view</button>
+    <button id="btn-hall" type="button">Hall</button>
+    <button id="btn-best" type="button">Best view</button>
+  </nav>
+
+  <ul class="legend" aria-label="Seat colours">
+    <li><i class="dot dot-free"></i>Available</li>
+    <li><i class="dot dot-sold"></i>Sold</li>
+    <li><i class="dot dot-pick"></i>Selected</li>
+  </ul>
+
+  <div id="bar" class="bar" hidden>
+    <div class="bar-seat">
+      <p class="eyebrow">View from your seat</p>
+      <p id="bar-label" class="bar-label"></p>
+      <p id="bar-meta" class="bar-meta"></p>
+    </div>
+    <div class="bar-actions">
+      <button id="btn-prev" class="btn btn-ghost" type="button" aria-label="Seat to the left">‹</button>
+      <button id="btn-next" class="btn btn-ghost" type="button" aria-label="Seat to the right">›</button>
+      <button id="btn-real" class="btn btn-ghost" type="button" hidden>Real view</button>
+      <button id="btn-3d" class="btn btn-ghost" type="button" hidden>Look around</button>
+      <button id="btn-back" class="btn btn-ghost" type="button">← Hall</button>
+      <button id="btn-select" class="btn btn-gold" type="button">Select seat</button>
+    </div>
+  </div>
+
+  <div id="basket" class="basket" hidden>
+    <span id="basket-text"></span>
+    <button id="btn-continue" class="btn btn-gold" type="button">Continue →</button>
+  </div>
+
+  <div id="tip" class="tip" hidden></div>
+  <p id="hint" class="hint">Click any seat to see the screen from it · drag to turn</p>
+  <p class="disclaimer">Demo by Mohamed Sayed. Prices are samples.</p>
+
+  <script type="module" src="cinema.js"></script>
+</body>
+</html>

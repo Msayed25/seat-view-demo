@@ -1,0 +1,85 @@
+:root {
+  --gold: #d8a84e;
+  --gold-2: #f0c46a;
+  --ink: #f4f1ea;
+  --muted: #a7a39a;
+  --glass: rgba(14, 14, 16, 0.72);
+  --line: rgba(255, 255, 255, 0.12);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #050506; color: var(--ink); font: 14px/1.4 Inter, system-ui, sans-serif; overflow: hidden; }
+canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+canvas#scene.pointer { cursor: pointer; }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+.loading { position: fixed; inset: 0; display: grid; place-items: center; background: #050506; color: var(--muted); letter-spacing: .08em; transition: opacity .8s; z-index: 20; }
+.loading.done { opacity: 0; pointer-events: none; }
+
+.eyebrow { margin: 0; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); font-weight: 600; }
+.brand { position: fixed; top: 16px; left: 16px; padding: 14px 18px; background: var(--glass); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(10px); max-width: 360px; z-index: 5; transition: opacity .4s; }
+.brand h1 { margin: 4px 0 2px; font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
+.brand .sub { margin: 0; color: var(--muted); font-size: 12.5px; }
+
+.views { position: fixed; top: 16px; right: 16px; display: flex; gap: 6px; padding: 5px; background: var(--glass); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(10px); z-index: 5; }
+.views button { background: none; border: 0; padding: 8px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; color: var(--muted); }
+.views button:hover, .views button.on { color: var(--ink); background: rgba(255,255,255,.08); }
+
+.legend { position: fixed; left: 16px; bottom: 16px; display: flex; gap: 14px; margin: 0; padding: 9px 14px; list-style: none; background: var(--glass); border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); z-index: 5; }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.dot-free { background: #3d6f86; }
+.dot-sold { background: #2a2a2c; border: 1px solid #555; }
+.dot-pick { background: var(--gold); }
+
+.hint { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); margin: 0; color: var(--muted); font-size: 12px; z-index: 4; pointer-events: none; transition: opacity .4s; }
+.disclaimer { position: fixed; right: 16px; bottom: 16px; margin: 0; max-width: 260px; text-align: right; color: #6f6b64; font-size: 11px; z-index: 4; }
+
+.bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 22px; padding: 12px 14px 12px 20px; background: var(--glass); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(12px); z-index: 6; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.bar[hidden], .basket[hidden], .tip[hidden] { display: none; }
+.bar-label { margin: 2px 0 0; font-size: 18px; font-weight: 700; white-space: nowrap; }
+.bar-meta { margin: 0; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.bar-actions { display: flex; gap: 8px; }
+.btn { border-radius: 10px; padding: 10px 16px; font-weight: 600; border: 1px solid var(--line); background: none; white-space: nowrap; }
+.btn-ghost:hover { background: rgba(255,255,255,.08); }
+.btn-gold { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #1b1407; border-color: transparent; }
+.btn-gold:hover { filter: brightness(1.08); }
+.btn-gold.picked { background: none; color: var(--gold-2); border-color: var(--gold); }
+.btn:disabled { opacity: .4; cursor: default; filter: none; }
+
+.basket { position: fixed; top: 74px; right: 16px; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; background: var(--glass); border: 1px solid var(--gold); border-radius: 12px; z-index: 5; font-weight: 600; }
+
+.tip { position: fixed; pointer-events: none; padding: 6px 10px; background: rgba(0,0,0,.85); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; font-weight: 600; z-index: 7; transform: translate(12px, -130%); white-space: nowrap; }
+.tip small { color: var(--muted); font-weight: 500; }
+
+/* rendered view from the seat: blurred fill behind, tiny preview, then the sharp picture */
+.real { position: fixed; inset: 0; z-index: 2; pointer-events: none; opacity: 0; transition: opacity .7s cubic-bezier(.4,0,.2,1); background: #050506; overflow: hidden; }
+.real[hidden] { display: none; }
+.real.in { opacity: 1; }
+.real img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.real .real-bg { filter: blur(28px) brightness(.55); transform: scale(1.15); }
+.real .real-lq, .real .real-hd { transform: scale(1.06); transition: transform 1.4s cubic-bezier(.2,.7,.2,1), opacity .5s ease; }
+.real.in .real-lq, .real.in .real-hd { transform: scale(1); }
+.real .real-lq { filter: blur(6px); }
+.real .real-hd { opacity: 0; }
+.real .real-hd.in { opacity: 1; }
+.btn[hidden] { display: none; }
+/* narrower than the render (phones): show the whole picture, never crop the screen */
+@media (max-aspect-ratio: 16/9) {
+  .real .real-lq, .real .real-hd { object-fit: contain; }
+}
+
+body.in-seat .brand, body.in-seat .legend, body.in-seat .hint, body.in-seat .disclaimer { opacity: 0; pointer-events: none; }
+
+@media (max-width: 720px) {
+  .brand { top: 10px; left: 10px; right: 10px; max-width: none; padding: 10px 14px; }
+  .brand h1 { font-size: 19px; }
+  .views { top: auto; bottom: 64px; right: 50%; transform: translateX(50%); }
+  .legend { bottom: 12px; left: 50%; transform: translateX(-50%); }
+  .disclaimer, .hint { display: none; }
+  .bar { left: 10px; right: 10px; bottom: 10px; transform: none; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
+  .bar-actions { justify-content: space-between; flex-wrap: wrap; }
+  .bar-actions .btn { padding: 10px 12px; }
+  #btn-select { flex: 1 0 100%; }
+  #btn-real, #btn-3d, #btn-back { flex: 1; }
+  .basket { top: auto; bottom: 150px; right: 10px; }
+}
