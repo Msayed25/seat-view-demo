@@ -27,12 +27,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .legend { position: fixed; left: 16px; bottom: 16px; display: flex; gap: 14px; margin: 0; padding: 9px 14px; list-style: none; background: var(--glass); border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); z-index: 5; }
 .legend li { display: flex; align-items: center; gap: 6px; }
 .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
-.dot-free { background: #3d6f86; }
+.dot-free { background: #7a3550; }
 .dot-sold { background: #2a2a2c; border: 1px solid #555; }
 .dot-pick { background: var(--gold); }
 
 .hint { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); margin: 0; color: var(--muted); font-size: 12px; z-index: 4; pointer-events: none; transition: opacity .4s; }
 .disclaimer { position: fixed; right: 16px; bottom: 16px; margin: 0; max-width: 260px; text-align: right; color: #6f6b64; font-size: 11px; z-index: 4; }
+.disclaimer a { color: #8f8a82; }
 
 .bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 22px; padding: 12px 14px 12px 20px; background: var(--glass); border: 1px solid var(--line); border-radius: 16px; backdrop-filter: blur(12px); z-index: 6; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
 .bar[hidden], .basket[hidden], .tip[hidden] { display: none; }
@@ -62,6 +63,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .real .real-lq { filter: blur(6px); }
 .real .real-hd { opacity: 0; }
 .real .real-hd.in { opacity: 1; }
+/* the film, warped onto the screen in the render; same settle zoom as the picture */
+.real .real-stage { position: absolute; inset: 0; transform: scale(1.06); transition: transform 1.4s cubic-bezier(.2,.7,.2,1); }
+.real.in .real-stage { transform: scale(1); }
+.real .real-stage video { position: absolute; left: 0; top: 0; transform-origin: 0 0; filter: brightness(1.12) contrast(.9) saturate(.9); }
+.film { position: fixed; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+.real .real-stage .film { opacity: 1; width: auto; height: auto; }
 .btn[hidden] { display: none; }
 /* narrower than the render (phones): show the whole picture, never crop the screen */
 @media (max-aspect-ratio: 16/9) {

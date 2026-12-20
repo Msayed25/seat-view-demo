@@ -90,6 +90,22 @@ function loadScreen(file) {
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
+// the film clip: one <video> element feeds the 3D screen and is laid over the
+// screen in the rendered seat views
+const film = (() => {
+  if (!REAL.FILM) return null;
+  const v = document.getElementById('film');
+  v.src = 'views/' + REAL.FILM;
+  v.muted = true; v.loop = true; v.playsInline = true;
+  const play = () => v.play().catch(() => {});
+  play(); addEventListener('pointerdown', play, { once: true });
+  const tex = new THREE.VideoTexture(v);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  // redraw the 3D only when a new video frame arrives
+  if (v.requestVideoFrameCallback) { const tick = () => { dirty = true; v.requestVideoFrameCallback(tick); }; v.requestVideoFrameCallback(tick); }
+  else setInterval(() => { if (!v.paused) dirty = true; }, 40);
+  return { video: v, tex };
+})();
 function screenTexture() {
   const c = document.createElement('canvas');
   c.width = 2048; c.height = 856;
@@ -155,7 +171,10 @@ function carpetTexture() {
 // ---------- materials ----------
 const M = {
   carpet: new THREE.MeshStandardMaterial({ map: carpetTexture(), roughness: 0.95 }),
-  wall: new THREE.MeshStandardMaterial({ color: '#0f1716', roughness: 0.72, metalness: 0.05, flatShading: true }),
+  wall: new THREE.MeshStandardMaterial({ color: '#2b3038', roughness: 0.85, metalness: 0.0, emissive: '#0b0d10' }),     // slate fabric panels (faint glow so they read on low quality)
+  groove: new THREE.MeshBasicMaterial({ color: '#050506' }),
+  lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.8, 0.46).multiplyScalar(3), toneMapped: false }),   // soft yellow
+  bezel: new THREE.MeshStandardMaterial({ color: '#16161a', roughness: 0.32, metalness: 0.6 }),
   black: new THREE.MeshStandardMaterial({ color: '#08080a', roughness: 0.9 }),
   ceiling: new THREE.MeshStandardMaterial({ color: '#09090c', roughness: 0.95 }),
   leather: (() => {
@@ -166,19 +185,20 @@ const M = {
     };
     return m;
   })(),
-  frame: new THREE.MeshStandardMaterial({ color: '#111114', roughness: 0.55, metalness: 0.2 }),
+  frame: new THREE.MeshStandardMaterial({ color: '#2a1219', roughness: 0.4, metalness: 0.0 }),     // plum leather sides
   gold: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.6, 0.22).multiplyScalar(3.2), toneMapped: false }),
-  step: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.7, 0.35).multiplyScalar(2.2), toneMapped: false }),
+  step: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.95, 1.0).multiplyScalar(2.2), toneMapped: false }),
   exit: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 1.0, 0.45).multiplyScalar(1.8), toneMapped: false }),
-  screen: new THREE.MeshBasicMaterial({ map: REAL.SCREEN_IMAGE ? loadScreen(REAL.SCREEN_IMAGE) : screenTexture(), toneMapped: false, color: new THREE.Color(1.05, 1.05, 1.05) }),
+  screen: new THREE.MeshBasicMaterial({ map: film ? film.tex : REAL.SCREEN_IMAGE ? loadScreen(REAL.SCREEN_IMAGE) : screenTexture(), toneMapped: false, color: new THREE.Color(1.05, 1.05, 1.05) }),
 };
 
 const SEAT_COLOR = {
-  free: new THREE.Color('#3b7690'),
+  free: new THREE.Color('#7a3550'),       // plum leather
   taken: new THREE.Color('#111113'),
   picked: new THREE.Color('#c99637'),
-  hover: new THREE.Color('#7fc2dd'),
+  hover: new THREE.Color('#c0708f'),
   current: new THREE.Color('#e6b85a'),
+  glow: new THREE.Color(1.0, 0.6, 0.16).multiplyScalar(2.2),   // the seat you're looking from glows gold (bloom picks it up)
 };
 
 // ---------- room ----------
@@ -201,46 +221,79 @@ HALL.rows.forEach((r) => {
 box(HALF_W * 2, 0.5, 1.95, M.carpet, 0, 0.05, 8.4);              // cross aisle, y 0.3
 box(HALF_W * 2, LAST.y + 0.2, BACK - (LAST.z + 0.6), M.carpet, 0, (LAST.y - 0.2) / 2, (LAST.z + 0.6 + BACK) / 2);
 
-// faceted acoustic side walls (dark green-black triangles, as in the hall photos)
-function facetWall(len, height, seed) {
-  const r = mulberry32(seed);
-  const cols = Math.round(len / 1.1), rows = Math.round(height / 1.1);
-  const pts = [];
-  for (let j = 0; j <= rows; j++) {
-    pts.push([]);
-    for (let i = 0; i <= cols; i++) {
-      const edge = i === 0 || j === 0 || i === cols || j === rows;
-      pts[j].push(new THREE.Vector3(i / cols * len, j / rows * height, edge ? 0 : r() * 0.22));
-    }
-  }
-  const pos = [];
-  const tri = (a, b, c) => pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-    const a = pts[j][i], b = pts[j][i + 1], c = pts[j + 1][i], d = pts[j + 1][i + 1];
-    if ((i + j) % 2) { tri(a, b, d); tri(a, d, c); } else { tri(a, b, c); tri(b, d, c); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  return g;
-}
+// side walls: tall slate panels with dark grooves, a small lamp in each panel
+// throwing a cone of light up the wall and one down (as in the reference)
 const wallH = CEIL + 0.3;
-const left = new THREE.Mesh(facetWall(BACK, wallH, 41), M.wall);
-left.rotation.y = Math.PI / 2;            // local x (length) → world -z … flip so it runs 0..BACK
-left.position.set(-HALF_W, -0.3, BACK);
-scene.add(left);
-const right = new THREE.Mesh(facetWall(BACK, wallH, 77), M.wall);
-right.rotation.y = -Math.PI / 2;
-right.position.set(HALF_W, -0.3, 0);
-scene.add(right);
-
+const PANEL = 2.1;
+function floorY(z) {
+  let y = 0;
+  HALL.rows.forEach((r) => { if (z >= r.z - (r.front ? 1.12 : 1.15) / 2) y = r.y; });
+  return y;
+}
+const coneTex = (() => {
+  // soft V of light: bright at the lamp, widening and fading away from it
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+  const g = c.getContext('2d'); const img = g.createImageData(128, 256);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) {
+    const t = Math.abs(y - 128) / 128, half = 0.05 + t * 0.42, dx = Math.abs(x - 64) / 64;
+    const a = Math.max(0, 1 - dx / half) ** 1.6 * (1 - t) ** 1.3 * Math.min(1, t * 9);
+    const i = (y * 128 + x) * 4; img.data[i] = 255; img.data[i + 1] = 200; img.data[i + 2] = 112; img.data[i + 3] = a * 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const coneMat = new THREE.MeshBasicMaterial({ map: coneTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, color: new THREE.Color(1.15, 1.15, 1.15) });
+const SCONCES = [];
+function sconce(x, y, z, nx) {
+  // nx: which way the wall faces (+1 / -1 along x, 0 = front wall facing +z)
+  const lamp = box(nx ? 0.07 : 0.07, 0.3, nx ? 0.07 : 0.07, M.lamp, x, y, z);
+  const cone = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 5.2), coneMat);
+  cone.position.set(x + nx * 0.02, y, z + (nx ? 0 : 0.03));
+  if (nx) cone.rotation.y = nx > 0 ? Math.PI / 2 : -Math.PI / 2;
+  scene.add(cone);
+  SCONCES.push(new THREE.Vector3(x + nx * 0.6, y, z + (nx ? 0 : 0.6)));
+  return lamp;
+}
+// the entrance: double doors in the left wall at the cross aisle (floor 0.3)
+const DOOR = { z: 0, w: 1.3, h: 2.3, y: 0.3 };
+for (const s of [-1, 1]) {
+  const n = Math.floor((BACK - 0.6) / PANEL), z0 = (BACK - n * PANEL) / 2;
+  const doorK = s < 0 ? Math.round((8.4 - z0) / PANEL - 0.5) : -1;      // the panel nearest the cross aisle
+  if (doorK >= 0) {
+    DOOR.z = z0 + (doorK + 0.5) * PANEL;
+    const a = DOOR.z - DOOR.w / 2, b = DOOR.z + DOOR.w / 2, top = DOOR.y + DOOR.h;
+    box(0.1, wallH, a, M.wall, s * (HALF_W + 0.05), wallH / 2 - 0.3, a / 2);
+    box(0.1, wallH, BACK - b, M.wall, s * (HALF_W + 0.05), wallH / 2 - 0.3, (b + BACK) / 2);
+    box(0.1, wallH - 0.3 - top, DOOR.w, M.wall, s * (HALF_W + 0.05), (top + wallH - 0.3) / 2, DOOR.z);
+  } else box(0.1, wallH, BACK, M.wall, s * (HALF_W + 0.05), wallH / 2 - 0.3, BACK / 2);
+  for (let k = 0; k <= n; k++) box(0.04, wallH, 0.05, M.groove, s * (HALF_W - 0.005), wallH / 2 - 0.3, z0 + k * PANEL);
+  for (let k = 0; k < n; k++) { if (k === doorK) continue; const z = z0 + (k + 0.5) * PANEL; sconce(s * (HALF_W - 0.06), floorY(z) + 2.6, z, -s); }
+  // tall pillars either side of the screen, each with its own lamp
+  const px = s * (SCREEN.w / 2 + 0.8);
+  box(0.9, wallH, 0.25, M.wall, px, wallH / 2 - 0.3, 0.12);
+  sconce(px, 3.4, 0.28, 0);
+}
 // screen wall, masking, screen
 box(HALF_W * 2, wallH, 0.2, M.black, 0, wallH / 2 - 0.3, -0.1);
 const screen = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), M.screen);
 screen.position.set(0, SCREEN.y, SCREEN.z);
 scene.add(screen);
-box(SCREEN.w + 0.8, 0.4, 0.3, M.black, 0, SCREEN.y + SCREEN.h / 2 + 0.2, SCREEN.z);
-box(SCREEN.w + 0.8, 0.4, 0.3, M.black, 0, SCREEN.y - SCREEN.h / 2 - 0.2, SCREEN.z);
+// a real frame around the screen (same as the renders)
+{
+  // graphite bezel with a thin brushed-brass lip next to the picture
+  const FR = 0.24, T = 0.03, zf = SCREEN.z + 0.03, W = SCREEN.w / 2 + T, H = SCREEN.h / 2 + T;
+  const bar = (w, h, x, y) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, 0.16, 2, 0.03), M.bezel); m.position.set(x, y, zf); scene.add(m); };
+  bar(2 * (W + FR), FR, 0, SCREEN.y + H + FR / 2);
+  bar(2 * (W + FR), FR, 0, SCREEN.y - H - FR / 2);
+  bar(FR, 2 * H, -W - FR / 2, SCREEN.y);
+  bar(FR, 2 * H, W + FR / 2, SCREEN.y);
+  const brass = new THREE.MeshStandardMaterial({ color: '#b8925c', roughness: 0.3, metalness: 1 });
+  box(2 * W, T, 0.05, brass, 0, SCREEN.y + SCREEN.h / 2 + T / 2, SCREEN.z + 0.1);
+  box(2 * W, T, 0.05, brass, 0, SCREEN.y - SCREEN.h / 2 - T / 2, SCREEN.z + 0.1);
+  box(T, SCREEN.h, 0.05, brass, -SCREEN.w / 2 - T / 2, SCREEN.y, SCREEN.z + 0.1);
+  box(T, SCREEN.h, 0.05, brass, SCREEN.w / 2 + T / 2, SCREEN.y, SCREEN.z + 0.1);
+  box(2 * (W + FR), 2 * (H + FR), 0.04, M.black, 0, SCREEN.y, SCREEN.z - 0.06);
+}
 
 // back wall with the projection window
 const back = box(HALF_W * 2, wallH, 0.2, M.black, 0, wallH / 2 - 0.3, BACK + 0.1);
@@ -248,37 +301,51 @@ hide.back.push(back);
 const port = box(1.0, 0.5, 0.05, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.8), toneMapped: false }), 0, 7.3, BACK - 0.02);
 hide.back.push(port);
 
-// ceiling, stars, gold coves
+// door leaves (padded leather, steel push bar), hinged at the frame, and a
+// short lobby corridor outside for the walk-in intro
+const doorLeaves = [];
+const lobby = [];
+{
+  const x = -HALF_W, { z, w, h, y } = DOOR;
+  const trim = new THREE.MeshStandardMaterial({ color: '#16171a', roughness: 0.5, metalness: 0.4 });
+  const pad = new THREE.MeshStandardMaterial({ color: '#3a1a24', roughness: 0.45 });
+  const steel = new THREE.MeshStandardMaterial({ color: '#b9bcc2', roughness: 0.25, metalness: 1 });
+  box(0.16, 0.08, w + 0.16, trim, x, y + h + 0.04, z);                          // frame
+  for (const e of [-1, 1]) box(0.16, h, 0.08, trim, x, y + h / 2, z + e * (w / 2 + 0.04));
+  for (const e of [-1, 1]) {                                                       // e: which side the hinge is on
+    const pivot = new THREE.Group(); pivot.position.set(x, y, z + e * w / 2); scene.add(pivot);
+    const leaf = box(0.05, h - 0.02, w / 2 - 0.01, pad, 0, h / 2, -e * (w / 4), pivot);
+    box(0.03, 0.04, w / 2 - 0.2, steel, 0.04, 1.05, -e * (w / 4), pivot);       // push bar on the lobby side… and the hall side
+    box(0.03, 0.04, w / 2 - 0.2, steel, -0.04, 1.05, -e * (w / 4), pivot);
+    doorLeaves.push({ pivot, e });
+  }
+  box(0.5, 0.18, 0.04, M.exit, x + 0.08, y + h + 0.3, z).rotation.y = Math.PI / 2;   // exit sign over the door, inside
+  // lobby outside: floor, ceiling with a warm light, a plaque by the door
+  const lobbyMat = new THREE.MeshStandardMaterial({ color: '#1b1714', roughness: 0.9 });
+  lobby.push(box(5, 0.1, 5, M.carpet, x - 2.5, y - 0.05, z));
+  lobby.push(box(5, 0.1, 5, lobbyMat, x - 2.5, y + 3.2, z));
+  for (const e of [-1, 1]) lobby.push(box(5, 3.3, 0.1, lobbyMat, x - 2.5, y + 1.6, z + e * 2.5));
+  lobby.push(box(0.04, 0.3, 0.6, M.lamp, x - 0.06, y + h + 0.35, z));            // lit hall sign over the door, outside
+  const warm = new THREE.PointLight('#ffd9a8', 1.6, 6, 2); warm.position.set(x - 1.6, y + 2.9, z); scene.add(warm); lobby.push(warm);
+}
+function setDoors(open) { doorLeaves.forEach(({ pivot, e }) => { pivot.rotation.y = e * open * 1.75; }); }
+
+// dark ceiling with two lines of small round downlights
 const ceiling = box(HALF_W * 2, 0.2, BACK, M.ceiling, 0, CEIL + 0.1, BACK / 2);
 hide.ceiling.push(ceiling);
 {
-  const r = mulberry32(9);
-  const n = 700, p = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { p[i * 3] = (r() * 2 - 1) * (HALF_W - 0.4); p[i * 3 + 1] = CEIL - 0.02; p[i * 3 + 2] = 0.6 + r() * (BACK - 1.2); }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-  const stars = new THREE.Points(g, new THREE.PointsMaterial({ color: new THREE.Color(2.2, 2.2, 2.6), size: 0.045, toneMapped: false }));
-  scene.add(stars); hide.ceiling.push(stars);
-  for (const s of [-1, 1]) {
-    hide.ceiling.push(box(0.06, 0.04, BACK - 0.6, M.gold, s * (HALF_W - 0.35), CEIL - 0.05, BACK / 2));
+  const g = new THREE.CircleGeometry(0.06, 16).rotateX(Math.PI / 2);
+  for (const s of [-1, 1]) for (let z = 1.2; z < BACK - 0.5; z += 2.4) {
+    const d = new THREE.Mesh(g, M.lamp); d.position.set(s * (HALF_W - 1.4), CEIL - 0.01, z); scene.add(d); hide.ceiling.push(d);
   }
-  hide.ceiling.push(box(HALF_W * 2 - 0.7, 0.04, 0.06, M.gold, 0, CEIL - 0.05, 0.6));
 }
-// slanted gold lines on the side walls
 for (const s of [-1, 1]) {
-  for (let k = 0; k < 4; k++) {
-    const z0 = 2.5 + k * 3.6;
-    const len = 3.4;
-    const strip = box(0.03, 0.035, len, M.gold, s * (HALF_W - 0.14), 0, 0);
-    strip.position.set(s * (HALF_W - 0.14), 6.6 - k * 0.55, z0 + len / 2);
-    strip.rotation.x = 0.33;
-  }
-  box(0.03, 0.035, BACK - 1, M.gold, s * (HALF_W - 0.14), 3.05, BACK / 2 + 0.3).rotation.x = -0.1;
   // exit signs
   box(0.5, 0.22, 0.05, M.exit, s * (HALF_W - 1.1), 2.7, 0.06);
   box(0.5, 0.22, 0.05, M.exit, s * (HALF_W - 1.1), LAST.y + 2.5, BACK - 0.03);
 }
-// step lights along the aisles
+// a thin white LED line under the edge of each tier
+HALL.rows.forEach((r) => { if (r.y > 0.05) box(HALF_W * 2 - 0.4, 0.012, 0.012, M.step, 0, r.y - 0.035, r.z + 0.02 - 0.575); });// step lights along the aisles
 HALL.rows.forEach((r) => {
   if (r.front) return;
   for (const x of [...AISLE_X, -HALF_W + 0.8, HALF_W - 0.8]) box(0.22, 0.03, 0.03, M.step, x, r.y - 0.06, r.z - 0.56);
@@ -307,23 +374,25 @@ HALL.rows.forEach((r) => {
 
 // ---------- light ----------
 const LAMPS = [];
-const sky = new THREE.HemisphereLight('#6a5a4e', '#0a0806', 0.35);
+const sky = new THREE.HemisphereLight('#5d6674', '#0a0a0c', 0.35);
 scene.add(sky);
-const screenLight = new THREE.RectAreaLight('#f2a676', 5.5, SCREEN.w, SCREEN.h);
+const screenLight = new THREE.RectAreaLight('#e4e8ef', 5.5, SCREEN.w, SCREEN.h);
 screenLight.position.set(0, SCREEN.y, SCREEN.z + 0.05);
 screenLight.lookAt(0, SCREEN.y, 10);
 scene.add(screenLight);
-for (const s of [-1, 1]) for (const z of [3, 9, 15]) {
-  const l = new THREE.PointLight('#ffae5c', 0.9, 8, 2);
+// a little real light from every other wall lamp onto the seats (high quality only)
+SCONCES.forEach((p, i) => {
+  if (i % 2) return;
+  const l = new THREE.PointLight('#ffc978', 0.9, 7, 2);
   LAMPS.push(l);
-  l.position.set(s * (HALF_W - 0.6), CEIL - 0.6, z);
+  l.position.copy(p);
   scene.add(l);
-}
+});
 // soft reflections on the leather: a dark room with the screen's colour in front
 {
   const env = new THREE.Scene();
   env.background = new THREE.Color('#050507');
-  const p = new THREE.Mesh(new THREE.PlaneGeometry(16, 7), new THREE.MeshBasicMaterial({ color: new THREE.Color('#f0a070').multiplyScalar(1.6) }));
+  const p = new THREE.Mesh(new THREE.PlaneGeometry(16, 7), new THREE.MeshBasicMaterial({ color: new THREE.Color('#dfe4ec').multiplyScalar(1.4) }));
   p.position.set(0, 1, -8); env.add(p);
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene(env, 0.04).texture;
@@ -363,12 +432,15 @@ scene.add(bodies, frames);
 
 const picked = new Set();
 let hover = -1, current = -1;
+const dimmed = new THREE.Color();
 function paint() {
   SEATS.forEach((s, i) => {
     let c = s.status === 'taken' ? SEAT_COLOR.taken : SEAT_COLOR.free;
     if (picked.has(i)) c = SEAT_COLOR.picked;
     if (i === hover && s.status !== 'taken' && !picked.has(i)) c = SEAT_COLOR.hover;
-    if (i === current && mode === 'seat') c = picked.has(i) ? SEAT_COLOR.picked : SEAT_COLOR.current;
+    if (i === current && mode === 'seat') c = SEAT_COLOR.glow;
+    // while looking from a seat, the rest of the hall dims so that seat stands out
+    else if (mode === 'seat') c = dimmed.copy(c).multiplyScalar(0.4);
     bodies.setColorAt(i, c);
   });
   bodies.instanceColor.needsUpdate = true;
@@ -398,14 +470,38 @@ function seatEye(i) {
   const s = SEATS[i];
   return new THREE.Vector3(s.x, s.y + EYE, s.z + 0.06);
 }
+// Seat view = the screen as seen from that seat: look at the centre of the
+// screen and zoom until the whole screen just fits a 16:9 frame (6% margin).
+// blender/build_cinema.py frames its renders with the same sum.
+const SCREEN_CENTRE = new THREE.Vector3(0, SCREEN.y, SCREEN.z);
+const SCREEN_CORNERS = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => new THREE.Vector3(sx * SCREEN.w / 2, SCREEN.y + sy * SCREEN.h / 2, SCREEN.z)));
+// look halfway between the screen's edges as seen from the seat, so the screen
+// sits in the middle of the view even from the front corners
 function seatTarget(i) {
-  const s = SEATS[i];
-  const drop = REAL.CAMERA ? REAL.CAMERA.aimDrop : 0.15;
-  return new THREE.Vector3(s.x * 0.12, SCREEN.y - drop, SCREEN.z);
+  const e = seatEye(i);
+  const hs = SCREEN_CORNERS.map((c) => Math.atan2(c.x - e.x, e.z - c.z));
+  const yaw = (Math.min(...hs) + Math.max(...hs)) / 2;
+  const es = SCREEN_CORNERS.map((c) => Math.atan2(c.y - e.y, (c.x - e.x) * Math.sin(yaw) - (c.z - e.z) * Math.cos(yaw)));
+  const pitch = (Math.min(...es) + Math.max(...es)) / 2;
+  return new THREE.Vector3(e.x + Math.sin(yaw) * Math.cos(pitch), e.y + Math.sin(pitch), e.z - Math.cos(yaw) * Math.cos(pitch));
+}
+function seatTanH(i) {
+  const eye = seatEye(i);
+  const f = seatTarget(i).sub(eye).normalize();
+  const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
+  const u = new THREE.Vector3().crossVectors(r, f);
+  let tx = 0, ty = 0;
+  for (const c of SCREEN_CORNERS) {
+    const d = c.clone().sub(eye);
+    const z = d.dot(f);
+    tx = Math.max(tx, Math.abs(d.dot(r) / z)); ty = Math.max(ty, Math.abs(d.dot(u) / z));
+  }
+  return Math.max(tx, ty * 16 / 9) * 1.06;
 }
 
 function flyTo(pos, tgt, fov, dur = 1.6, done) {
-  anim = { p0: camera.position.clone(), p1: pos.clone(), t0: target.clone(), t1: tgt.clone(), f0: camera.fov, f1: fov, start: performance.now(), dur: dur * 1000, done };
+  anim = { p0: camera.position.clone(), p1: pos.clone(), t0: target.clone(), t1: tgt.clone(), f0: camera.fov, f1: fov, start: performance.now(), dur: dur * 1000, done, arc: flyTo.arc !== false, step: flyTo.step };
+  flyTo.arc = true; flyTo.step = null;
   controls.enabled = false;
 }
 
@@ -435,16 +531,16 @@ function showSeat(i) {
   const far = camera.position.distanceTo(eye) > 6;
   // same width of view as the renders (about 69° across) on any screen shape,
   // so the render lines up with the 3D when it fades in
-  const across = REAL.CAMERA ? REAL.CAMERA.hfov / 2 : 32;
-  const fit = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(across)) / camera.aspect));
+  // same width of view as the seat's render, on any screen shape
+  const fit = THREE.MathUtils.radToDeg(2 * Math.atan(seatTanH(i) / camera.aspect));
   real.hide();
   const id = SEATS[i].id;
   real.load(id);
   // transition: the camera flies in, and for the last part of the flight the
   // render fades in over it and settles with a slight zoom, so the flight and
   // the real view read as one move
-  const dur = far ? 2.0 : 0.9;
-  flyTo(eye, seatTarget(i), THREE.MathUtils.clamp(fit, 40, 118), dur);
+  const dur = far ? 3.0 : 1.2;
+  flyTo(eye, seatTarget(i), THREE.MathUtils.clamp(fit, 10, 118), dur);
   clearTimeout(showSeat.t);
   showSeat.t = setTimeout(() => real.show(id), dur * 1000 * (far ? 0.7 : 0.45));
   real.preloadNeighbours(i);
@@ -464,6 +560,23 @@ function setViewButtons(view) {
   document.getElementById('btn-top').classList.toggle('on', view === 'top');
 }
 
+// CSS matrix3d that maps the four points src onto dst (a perspective warp)
+function homography(src, dst) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [X, Y] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -X * x, -X * y]); b.push(X);
+    A.push([0, 0, 0, x, y, 1, -Y * x, -Y * y]); b.push(Y);
+  }
+  for (let c = 0; c < 8; c++) {                       // Gaussian elimination
+    let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) { const m = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= m * A[c][k]; b[r] -= m * b[c]; }
+  }
+  const h = b.map((v, i) => v / A[i][i]);
+  return `matrix3d(${h[0]},${h[3]},0,${h[6]},${h[1]},${h[4]},0,${h[7]},0,0,1,0,${h[2]},${h[5]},0,1)`;
+}
+
 // ---------- rendered views ----------
 // The 3D flies to the seat at once; the render's tiny preview (inlined) shows the
 // moment the flight ends and the sharp WebP fades in over it as soon as it has loaded,
@@ -471,6 +584,7 @@ function setViewButtons(view) {
 const real = (() => {
   const box = document.getElementById('real');
   const lq = box.querySelector('.real-lq'), hd = box.querySelector('.real-hd'), bg = box.querySelector('.real-bg');
+  const stage = box.querySelector('.real-stage');
   const btn3d = document.getElementById('btn-3d'), btnReal = document.getElementById('btn-real');
   const cache = new Map();
   let showing = null, covering = false, coverT = 0;
@@ -493,6 +607,7 @@ const real = (() => {
     lq.src = bg.src = REAL.VIEWS[id].lq;
     hd.classList.remove('in'); hd.removeAttribute('src');
     box.hidden = false;
+    placeFilm(current);
     requestAnimationFrame(() => box.classList.add('in'));
     clearTimeout(coverT); coverT = setTimeout(() => { covering = showing === id; }, 900);
     btnReal.hidden = true; btn3d.hidden = false;
@@ -515,13 +630,37 @@ const real = (() => {
       if (j >= 0) setTimeout(() => load(SEATS[j].id), 400);
     }
   }
+  // put the film exactly over the screen in the render: project the screen's
+  // corners with the render's camera, then warp the video onto them
+  function placeFilm(i) {
+    if (!film || i < 0) return;
+    if (film.video.parentNode !== stage) stage.appendChild(film.video);
+    const eye = seatEye(i), tanH = seatTanH(i), tanV = tanH * 9 / 16;
+    const f = seatTarget(i).sub(eye).normalize();
+    const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
+    const u = new THREE.Vector3().crossVectors(r, f);
+    // where the 16:9 picture sits on the page (cover, or contain on narrow screens)
+    const W = innerWidth, H = innerHeight, contain = W / H <= 16 / 9;
+    const k = contain ? Math.min(W / 16, H / 9) : Math.max(W / 16, H / 9);
+    const pw = 16 * k, ph = 9 * k, ox = (W - pw) / 2, oy = (H - ph) / 2;
+    const proj = (c) => { const d = c.clone().sub(eye), z = d.dot(f); return [ox + (d.dot(r) / z / tanH + 1) / 2 * pw, oy + (1 - d.dot(u) / z / tanV) / 2 * ph]; };
+    const { w, h, y, z } = SCREEN;
+    const dst = [[-w / 2, y + h / 2], [w / 2, y + h / 2], [w / 2, y - h / 2], [-w / 2, y - h / 2]].map(([x, yy]) => proj(new THREE.Vector3(x, yy, z)));
+    const vw = 1000, vh = 1000 * h / w;
+    film.video.style.width = vw + 'px'; film.video.style.height = vh + 'px';
+    film.video.style.transform = homography([[0, 0], [vw, 0], [vw, vh], [0, vh]], dst);
+    film.video.play().catch(() => {});
+  }
+  addEventListener('resize', () => { if (showing) placeFilm(current); });
   btn3d.onclick = () => hide();
   btnReal.onclick = () => { if (current >= 0) show(SEATS[current].id); };
   // once the picture fully covers the page the 3D stops drawing (saves battery on phones)
   return { has, load, show, hide, preloadNeighbours, get on() { return !!showing; }, get covering() { return covering; } };
 })();
 const RENDERED = Object.keys(REAL.VIEWS);
-if (RENDERED.length) document.getElementById('hint').textContent = 'Click any seat to see the screen from it · rendered views so far: ' + RENDERED.join(', ');
+if (RENDERED.length) document.getElementById('hint').textContent = RENDERED.length >= SEATS.length
+  ? 'Click any seat to see the screen from it'
+  : 'Click any seat to see the screen from it · rendered views so far: ' + RENDERED.length + ' of ' + SEATS.length;
 
 // ---------- UI ----------
 const bar = document.getElementById('bar');
@@ -669,7 +808,8 @@ function frameLoop(now) {
     const e = ease(k);
     camera.position.lerpVectors(anim.p0, anim.p1, e);
     // arc a little upwards on long flights so the camera doesn't clip the rows
-    camera.position.y += Math.sin(Math.PI * e) * Math.min(3, anim.p0.distanceTo(anim.p1) * 0.12);
+    if (anim.arc) camera.position.y += Math.sin(Math.PI * e) * Math.min(3, anim.p0.distanceTo(anim.p1) * 0.12);
+    if (anim.step) anim.step(k);
     target.lerpVectors(anim.t0, anim.t1, e);
     camera.fov = THREE.MathUtils.lerp(anim.f0, anim.f1, e);
     camera.updateProjectionMatrix();
@@ -700,16 +840,41 @@ function frameLoop(now) {
   requestAnimationFrame(frameLoop);
 }
 
-// start above the hall, then glide down to the hall view
-camera.position.copy(VIEWS.top.pos);
-target.copy(VIEWS.top.target);
+// intro: stand in the lobby facing the doors, the doors swing open, walk in,
+// turn to the screen, then rise to the hall view. A click or key skips it.
+const eyeY = DOOR.y + 1.65;
+camera.position.set(-HALF_W - 3.4, eyeY, DOOR.z);
+target.set(-HALF_W, eyeY - 0.1, DOOR.z);
+camera.fov = 55; camera.updateProjectionMatrix();
 camera.lookAt(target);
+setDoors(0);
 paint();
 requestAnimationFrame(frameLoop);
+let introDone = false;
+function endIntro() {
+  if (introDone) return;
+  introDone = true;
+  removeEventListener('pointerdown', endIntro); removeEventListener('keydown', endIntro);
+  setDoors(1);
+  lobby.forEach((o) => { o.visible = false; });
+  showHall('hall');
+}
+addEventListener('pointerdown', endIntro); addEventListener('keydown', endIntro);
 setTimeout(() => {
   document.getElementById('loading').classList.add('done');
-  showHall('hall');
-}, 350);
+  // 1. step up to the doors while they swing open
+  flyTo.arc = false; flyTo.step = (k) => setDoors(THREE.MathUtils.smoothstep(k, 0.25, 0.95));
+  flyTo(new THREE.Vector3(-HALF_W - 1.2, eyeY, DOOR.z), new THREE.Vector3(-HALF_W + 2, eyeY - 0.2, DOOR.z), 58, 2.0, () => {
+    if (introDone) return;
+    // 2. walk through into the hall, turning towards the screen
+    flyTo.arc = false;
+    flyTo(new THREE.Vector3(-HALF_W + 2.2, eyeY, DOOR.z - 0.2), new THREE.Vector3(0, SCREEN.y - 0.5, SCREEN.z), 62, 2.4, () => {
+      if (introDone) return;
+      // 3. rise to the overview of the whole hall
+      setTimeout(endIntro, 500);
+    });
+  });
+}, 600);
 
 window.__cinema = { HALL, SEATS, showSeat, showHall, bestSeat, real, RENDERED, setTier, get tier() { return TIERS[tier].name; }, get mode() { return mode; }, get busy() { return !!anim; }, camera };
 
