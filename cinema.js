@@ -185,7 +185,8 @@ const M = {
     };
     return m;
   })(),
-  frame: new THREE.MeshStandardMaterial({ color: '#2a1219', roughness: 0.4, metalness: 0.0 }),     // plum leather sides
+  frame: new THREE.MeshStandardMaterial({ color: '#0c0c0e', roughness: 0.45, metalness: 0.5 }),    // black metal legs
+  wood: new THREE.MeshStandardMaterial({ color: '#3b2619', roughness: 0.45, metalness: 0.0 }),      // dark wood armrests
   gold: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.6, 0.22).multiplyScalar(3.2), toneMapped: false }),
   step: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.95, 1.0).multiplyScalar(2.2), toneMapped: false }),
   exit: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 1.0, 0.45).multiplyScalar(1.8), toneMapped: false }),
@@ -193,10 +194,10 @@ const M = {
 };
 
 const SEAT_COLOR = {
-  free: new THREE.Color('#7a3550'),       // plum leather
-  taken: new THREE.Color('#111113'),
+  free: new THREE.Color('#3a3a40'),       // black leather (a touch lighter than sold, so it reads)
+  taken: new THREE.Color('#0d0d0f'),
   picked: new THREE.Color('#c99637'),
-  hover: new THREE.Color('#c0708f'),
+  hover: new THREE.Color('#8a8a96'),
   current: new THREE.Color('#e6b85a'),
   glow: new THREE.Color(1.0, 0.6, 0.16).multiplyScalar(2.2),   // the seat you're looking from glows gold (bloom picks it up)
 };
@@ -408,30 +409,41 @@ HALL.rows.forEach((r, ri) => r.seats.forEach((s) => {
 }));
 document.getElementById('seat-total').textContent = SEATS.length;
 
+// Scene's Standard seat: black leather, a thick cushion with a rounded front,
+// a tall back in two padded parts (lumbar, then a slightly wider upper part,
+// with the tufted seam between), dark wood armrest tops on black legs.
 const body = mergeGeometries([
-  new RoundedBoxGeometry(0.54, 0.15, 0.52, 2, 0.06).translate(0, 0.47, -0.04),               // cushion
-  new RoundedBoxGeometry(0.54, 0.78, 0.13, 2, 0.06).rotateX(-0.17).translate(0, 0.9, 0.25),   // backrest
+  new RoundedBoxGeometry(0.52, 0.17, 0.5, 3, 0.075).translate(0, 0.46, -0.03),                // cushion
+  new RoundedBoxGeometry(0.5, 0.44, 0.15, 3, 0.065).rotateX(-0.14).translate(0, 0.79, 0.24),  // lumbar
+  new RoundedBoxGeometry(0.55, 0.4, 0.17, 3, 0.08).rotateX(-0.14).translate(0, 1.19, 0.3),    // upper back
 ]);
-const frame = mergeGeometries([
-  new RoundedBoxGeometry(0.07, 0.1, 0.56, 1, 0.03).translate(-0.31, 0.68, 0.02),
-  new RoundedBoxGeometry(0.07, 0.1, 0.56, 1, 0.03).translate(0.31, 0.68, 0.02),
-  new THREE.BoxGeometry(0.05, 0.62, 0.42).toNonIndexed().translate(-0.31, 0.33, 0.04),
-  new THREE.BoxGeometry(0.05, 0.62, 0.42).toNonIndexed().translate(0.31, 0.33, 0.04),
+const frame = mergeGeometries([                         // black metal legs and arm stalks
+  new THREE.BoxGeometry(0.05, 0.28, 0.34).toNonIndexed().translate(-0.31, 0.5, 0.05),
+  new THREE.BoxGeometry(0.05, 0.28, 0.34).toNonIndexed().translate(0.31, 0.5, 0.05),
+  new THREE.BoxGeometry(0.06, 0.36, 0.07).toNonIndexed().translate(-0.31, 0.18, 0.08),
+  new THREE.BoxGeometry(0.06, 0.36, 0.07).toNonIndexed().translate(0.31, 0.18, 0.08),
+  new THREE.BoxGeometry(0.1, 0.02, 0.32).toNonIndexed().translate(-0.31, 0.01, 0.06),
+  new THREE.BoxGeometry(0.1, 0.02, 0.32).toNonIndexed().translate(0.31, 0.01, 0.06),
+]);
+const armTops = mergeGeometries([                       // dark wood armrests
+  new RoundedBoxGeometry(0.075, 0.05, 0.5, 2, 0.02).translate(-0.31, 0.665, 0.0),
+  new RoundedBoxGeometry(0.075, 0.05, 0.5, 2, 0.02).translate(0.31, 0.665, 0.0),
 ]);
 const bodies = new THREE.InstancedMesh(body, M.leather, SEATS.length);
 const frames = new THREE.InstancedMesh(frame, M.frame, SEATS.length);
+const arms = new THREE.InstancedMesh(armTops, M.wood, SEATS.length);
 {
   const o = new THREE.Object3D();
   SEATS.forEach((s, i) => {
     o.position.set(s.x, s.y, s.z);
-    // the front section's rows are straight, like the real hall; the raised rows behind turn in a little
-    o.rotation.set(0, s.front ? 0 : Math.atan2(s.x, s.z) * 0.35, 0);
+    // every row straight, as in the real hall and Scene's own seat map
     o.updateMatrix();
     bodies.setMatrixAt(i, o.matrix);
     frames.setMatrixAt(i, o.matrix);
+    arms.setMatrixAt(i, o.matrix);
   });
 }
-scene.add(bodies, frames);
+scene.add(bodies, frames, arms);
 
 const picked = new Set();
 let hover = -1, current = -1;
@@ -557,13 +569,12 @@ function showSeat(i) {
   real.hide();
   const id = SEATS[i].id;
   real.prepare(id);     // decode the picture and place the film now, not mid-flight
-  // transition: the camera flies in, and for the last part of the flight the
-  // render fades in over it and settles with a slight zoom, so the flight and
-  // the real view read as one move
+
   const dur = far ? 3.0 : 1.2;
-  flyTo(eye, seatTarget(i), THREE.MathUtils.clamp(fit, 10, 118), dur);
+  // the flight ends exactly on the render's framing, so the render simply
+  // takes over when the camera arrives (no fade, no zoom)
   clearTimeout(showSeat.t);
-  showSeat.t = setTimeout(() => real.show(id), dur * 1000 * (far ? 0.74 : 0.5));
+  flyTo(eye, seatTarget(i), THREE.MathUtils.clamp(fit, 10, 118), dur, () => { if (current === i) real.show(id); });
   real.preloadNeighbours(i);
   setViewButtons(null);
 }
@@ -608,7 +619,7 @@ const real = (() => {
   const stage = box.querySelector('.real-stage');
   const btn3d = document.getElementById('btn-3d'), btnReal = document.getElementById('btn-real');
   const cache = new Map();
-  let showing = null, pending = null, covering = false, coverT = 0;
+  let showing = null, pending = null, ready = null, covering = false, coverT = 0;
   const has = (id) => !!REAL.VIEWS[id];
   // the tiny preview, blurred once in a small canvas (a CSS blur on a
   // full-screen layer makes the GPU stall when it first shows)
@@ -660,7 +671,7 @@ const real = (() => {
     box.hidden = false;
     placeFilm(current);
     const t0 = performance.now();
-    load(id).then(() => {
+    ready = load(id).then(() => {
       if (pending !== id) return;
       hd.src = url(id);
       return hd.decode().catch(() => {}).then(() => {
@@ -691,8 +702,12 @@ const real = (() => {
     if (!has(id) || current < 0 || SEATS[current].id !== id) return;
     if (pending !== id) { prepare(id); void box.offsetWidth; }
     showing = id;
-    requestAnimationFrame(() => box.classList.add('in'));
-    clearTimeout(coverT); coverT = setTimeout(() => { covering = showing === id; }, 900);
+    ready.then(() => {
+      if (showing !== id) return;
+      hd.classList.add('in');
+      requestAnimationFrame(() => box.classList.add('in'));
+      clearTimeout(coverT); coverT = setTimeout(() => { covering = showing === id; }, 400);
+    });
     btnReal.hidden = true; btn3d.hidden = false;
   }
   function hide() {
