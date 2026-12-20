@@ -194,7 +194,7 @@ const M = {
 };
 
 const SEAT_COLOR = {
-  free: new THREE.Color('#3a3a40'),       // black leather (a touch lighter than sold, so it reads)
+  free: new THREE.Color('#62626c'),       // black leather, lit lighter than sold so it reads on phones
   taken: new THREE.Color('#0d0d0f'),
   picked: new THREE.Color('#c99637'),
   hover: new THREE.Color('#8a8a96'),
