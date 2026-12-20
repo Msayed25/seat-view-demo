@@ -667,7 +667,9 @@ const real = (() => {
     pending = id;
     box.classList.remove('in');
     hd.classList.remove('in'); hd.removeAttribute('src');
-    lq.src = bg.src = REAL.VIEWS[id].lq;
+    // the backdrop stays dark until its blurred, dimmed copy is ready: the raw
+    // preview there flashed white on phones (it fills the space around the picture)
+    lq.src = REAL.VIEWS[id].lq; bg.removeAttribute('src');
     setPreview(id);
     box.hidden = false;
     placeFilm(current);
