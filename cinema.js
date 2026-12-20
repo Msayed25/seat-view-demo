@@ -701,7 +701,7 @@ const real = (() => {
     void box.offsetWidth; box.style.transition = '';
   }
   function show(id) {
-    btnReal.hidden = !has(id); btn3d.hidden = true;
+    btnReal.hidden = true; btn3d.hidden = true;   // only the rendered view from the seat: no look-around button
     if (!has(id) || current < 0 || SEATS[current].id !== id) return;
     if (pending !== id) { prepare(id); void box.offsetWidth; }
     showing = id;
@@ -711,11 +711,11 @@ const real = (() => {
       requestAnimationFrame(() => box.classList.add('in'));
       clearTimeout(coverT); coverT = setTimeout(() => { covering = showing === id; }, 400);
     });
-    btnReal.hidden = true; btn3d.hidden = false;
+    btnReal.hidden = true; btn3d.hidden = true;
   }
   function hide() {
     showing = null; pending = null; covering = false; clearTimeout(coverT); box.classList.remove('in'); box.hidden = true; dirty = true;
-    btn3d.hidden = true; btnReal.hidden = !(current >= 0 && has(SEATS[current].id));
+    btn3d.hidden = true; btnReal.hidden = true;
   }
   function preloadNeighbours(i) {
     const s = SEATS[i];
