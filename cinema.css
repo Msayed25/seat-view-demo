@@ -79,7 +79,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
      hall instead, so the picture sits in the dark like in the cinema. */
   .real .real-bg { display: none; }
   /* the film laid over the screen: no extra brightening on phones, it looked washed out white */
-  .real .real-stage video { filter: none; }
+  .real .real-stage video { filter: contrast(1.06) saturate(1.05); }
 }
 
 body.in-seat .brand, body.in-seat .legend, body.in-seat .hint, body.in-seat .disclaimer { opacity: 0; pointer-events: none; }

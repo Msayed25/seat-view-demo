@@ -738,7 +738,8 @@ const real = (() => {
     const k = contain ? Math.min(W / 16, H / 9) : Math.max(W / 16, H / 9);
     const pw = 16 * k, ph = 9 * k, ox = (W - pw) / 2, oy = (H - ph) / 2;
     const proj = (c) => { const d = c.clone().sub(eye), z = d.dot(f); return [ox + (d.dot(r) / z / tanH + 1) / 2 * pw, oy + (1 - d.dot(u) / z / tanV) / 2 * ph]; };
-    const { w, h, y, z } = SCREEN;
+    // a touch larger than the screen, so the film covers the render's bright white screen edge
+    const { y, z } = SCREEN, w = SCREEN.w * 1.012, h = SCREEN.h * 1.02;
     const dst = [[-w / 2, y + h / 2], [w / 2, y + h / 2], [w / 2, y - h / 2], [-w / 2, y - h / 2]].map(([x, yy]) => proj(new THREE.Vector3(x, yy, z)));
     const vw = 1000, vh = 1000 * h / w;
     film.video.style.width = vw + 'px'; film.video.style.height = vh + 'px';
