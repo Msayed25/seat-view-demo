@@ -78,6 +78,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
      below the picture with the bright film screen, a grey-white block. Dark
      hall instead, so the picture sits in the dark like in the cinema. */
   .real .real-bg { display: none; }
+  /* the film laid over the screen: no extra brightening on phones, it looked washed out white */
+  .real .real-stage video { filter: none; }
 }
 
 body.in-seat .brand, body.in-seat .legend, body.in-seat .hint, body.in-seat .disclaimer { opacity: 0; pointer-events: none; }

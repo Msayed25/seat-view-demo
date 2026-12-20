@@ -190,7 +190,7 @@ const M = {
   gold: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.6, 0.22).multiplyScalar(3.2), toneMapped: false }),
   step: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.95, 1.0).multiplyScalar(2.2), toneMapped: false }),
   exit: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 1.0, 0.45).multiplyScalar(1.8), toneMapped: false }),
-  screen: new THREE.MeshBasicMaterial({ map: film ? film.tex : REAL.SCREEN_IMAGE ? loadScreen(REAL.SCREEN_IMAGE) : screenTexture(), toneMapped: false, color: new THREE.Color(1.05, 1.05, 1.05) }),
+  screen: new THREE.MeshBasicMaterial({ map: film ? film.tex : REAL.SCREEN_IMAGE ? loadScreen(REAL.SCREEN_IMAGE) : screenTexture(), toneMapped: false, color: new THREE.Color().setScalar(mobile ? 0.82 : 1.05) }),   // phones: dimmer, or the bloom washes the film out white
 };
 
 const SEAT_COLOR = {
@@ -947,11 +947,17 @@ function frameLoop(now) {
 // intro: stand in the lobby facing the doors, the doors swing open, walk in,
 // turn to the screen, then rise to the hall view. A click or key skips it.
 const eyeY = DOOR.y + 1.65;
-camera.position.set(-HALF_W - 3.4, eyeY, DOOR.z);
-target.set(-HALF_W, eyeY - 0.1, DOOR.z);
-camera.fov = camera.aspect < 0.8 ? 62 : 55; camera.updateProjectionMatrix();
+// a tall phone screen is too narrow for the side door: coming in from there
+// shows a cut-off piece of the screen. Phones start in the middle of the back
+// row instead, facing the screen square on, then rise over the hall.
+const TALL = camera.aspect < 0.8;
+const BACK_SEAT = { pos: new THREE.Vector3(0, LAST.y + 1.9, BACK - 0.7), target: new THREE.Vector3(0, SCREEN.y - 0.4, SCREEN.z) };
+if (TALL) { camera.position.copy(BACK_SEAT.pos); target.copy(BACK_SEAT.target); camera.fov = 62; }
+else { camera.position.set(-HALF_W - 3.4, eyeY, DOOR.z); target.set(-HALF_W, eyeY - 0.1, DOOR.z); camera.fov = 55; }
+camera.updateProjectionMatrix();
 camera.lookAt(target);
-setDoors(0);
+setDoors(TALL ? 1 : 0);
+if (TALL) hideLobby();
 paint();
 requestAnimationFrame(frameLoop);
 let introDone = false;
@@ -995,21 +1001,19 @@ async function warmUp() {
   if (introDone) return;
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const hv = hallView('hall');
-  // a tall phone screen is narrow: turning to the screen from beside the door
-  // showed only a giant, cut-off piece of it. There, turn to it from further
-  // back and higher, already on the way to the hall view, with a wider view.
-  const tall = camera.aspect < 0.8;
-  const turn = tall
-    ? { pos: V(-HALF_W + 2.2, eyeY, DOOR.z - 0.2).lerp(hv.pos, 0.55), target: V(0, SCREEN.y - 0.5, SCREEN.z).lerp(hv.target, 0.5), fov: 66 }
-    : { pos: V(-HALF_W + 2.2, eyeY, DOOR.z - 0.2), target: V(0, SCREEN.y - 0.5, SCREEN.z), fov: 62 };
-  // lobby -> through the doors -> turn to the screen -> rise over the hall, in one glide
-  flyPath([
-    { pos: camera.position, target, fov: tall ? 62 : 55 },
-    { pos: V(-HALF_W - 1.2, eyeY, DOOR.z), target: V(-HALF_W + 2, eyeY - 0.2, DOOR.z), fov: tall ? 66 : 58 },
-    turn,
+  // lobby -> through the doors -> turn to the screen -> rise over the hall, in one glide;
+  // on phones: from the middle of the back row, rise straight up, then over the hall
+  flyPath(TALL ? [
+    { pos: BACK_SEAT.pos, target: BACK_SEAT.target, fov: 62 },
+    { pos: V(0, LAST.y + 4.6, BACK - 0.4), target: BACK_SEAT.target.clone().lerp(hv.target, 0.5), fov: 60 },
+    { pos: hv.pos, target: hv.target, fov: hv.fov },
+  ] : [
+    { pos: camera.position, target, fov: 55 },
+    { pos: V(-HALF_W - 1.2, eyeY, DOOR.z), target: V(-HALF_W + 2, eyeY - 0.2, DOOR.z), fov: 58 },
+    { pos: V(-HALF_W + 2.2, eyeY, DOOR.z - 0.2), target: V(0, SCREEN.y - 0.5, SCREEN.z), fov: 62 },
     { pos: hv.pos, target: hv.target, fov: hv.fov },
   ], 7.0, (k) => {
-    setDoors(THREE.MathUtils.smoothstep(k, 0.06, 0.34));
+    if (!TALL) setDoors(THREE.MathUtils.smoothstep(k, 0.06, 0.34));
     if (k > 0.66) hideLobby();
   }, () => {
     if (introDone) return;
