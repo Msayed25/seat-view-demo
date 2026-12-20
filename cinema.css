@@ -74,9 +74,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* narrower than the render (phones): show the whole picture, never crop the screen */
 @media (max-aspect-ratio: 16/9) {
   .real .real-lq, .real .real-hd { object-fit: contain; }
-  /* the backdrop fills a lot of a tall phone screen and zooms into the bright
-     film screen: keep it a soft glow, not a white block */
-  .real .real-bg { opacity: .3; }
+  /* no blurred backdrop on a tall phone screen: it fills the space above and
+     below the picture with the bright film screen, a grey-white block. Dark
+     hall instead, so the picture sits in the dark like in the cinema. */
+  .real .real-bg { display: none; }
 }
 
 body.in-seat .brand, body.in-seat .legend, body.in-seat .hint, body.in-seat .disclaimer { opacity: 0; pointer-events: none; }

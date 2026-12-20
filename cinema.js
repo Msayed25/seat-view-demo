@@ -949,7 +949,7 @@ function frameLoop(now) {
 const eyeY = DOOR.y + 1.65;
 camera.position.set(-HALF_W - 3.4, eyeY, DOOR.z);
 target.set(-HALF_W, eyeY - 0.1, DOOR.z);
-camera.fov = 55; camera.updateProjectionMatrix();
+camera.fov = camera.aspect < 0.8 ? 62 : 55; camera.updateProjectionMatrix();
 camera.lookAt(target);
 setDoors(0);
 paint();
@@ -995,11 +995,18 @@ async function warmUp() {
   if (introDone) return;
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const hv = hallView('hall');
+  // a tall phone screen is narrow: turning to the screen from beside the door
+  // showed only a giant, cut-off piece of it. There, turn to it from further
+  // back and higher, already on the way to the hall view, with a wider view.
+  const tall = camera.aspect < 0.8;
+  const turn = tall
+    ? { pos: V(-HALF_W + 2.2, eyeY, DOOR.z - 0.2).lerp(hv.pos, 0.55), target: V(0, SCREEN.y - 0.5, SCREEN.z).lerp(hv.target, 0.5), fov: 66 }
+    : { pos: V(-HALF_W + 2.2, eyeY, DOOR.z - 0.2), target: V(0, SCREEN.y - 0.5, SCREEN.z), fov: 62 };
   // lobby -> through the doors -> turn to the screen -> rise over the hall, in one glide
   flyPath([
-    { pos: camera.position, target, fov: 55 },
-    { pos: V(-HALF_W - 1.2, eyeY, DOOR.z), target: V(-HALF_W + 2, eyeY - 0.2, DOOR.z), fov: 58 },
-    { pos: V(-HALF_W + 2.2, eyeY, DOOR.z - 0.2), target: V(0, SCREEN.y - 0.5, SCREEN.z), fov: 62 },
+    { pos: camera.position, target, fov: tall ? 62 : 55 },
+    { pos: V(-HALF_W - 1.2, eyeY, DOOR.z), target: V(-HALF_W + 2, eyeY - 0.2, DOOR.z), fov: tall ? 66 : 58 },
+    turn,
     { pos: hv.pos, target: hv.target, fov: hv.fov },
   ], 7.0, (k) => {
     setDoors(THREE.MathUtils.smoothstep(k, 0.06, 0.34));
