@@ -305,6 +305,8 @@ hide.back.push(port);
 // short lobby corridor outside for the walk-in intro
 const doorLeaves = [];
 const lobby = [];
+let lobbyLight = null;
+function hideLobby() { lobby.forEach((o) => { o.visible = false; }); if (lobbyLight) lobbyLight.intensity = 0; }
 {
   const x = -HALF_W, { z, w, h, y } = DOOR;
   const trim = new THREE.MeshStandardMaterial({ color: '#16171a', roughness: 0.5, metalness: 0.4 });
@@ -326,7 +328,7 @@ const lobby = [];
   lobby.push(box(5, 0.1, 5, lobbyMat, x - 2.5, y + 3.2, z));
   for (const e of [-1, 1]) lobby.push(box(5, 3.3, 0.1, lobbyMat, x - 2.5, y + 1.6, z + e * 2.5));
   lobby.push(box(0.04, 0.3, 0.6, M.lamp, x - 0.06, y + h + 0.35, z));            // lit hall sign over the door, outside
-  const warm = new THREE.PointLight('#ffd9a8', 1.6, 6, 2); warm.position.set(x - 1.6, y + 2.9, z); scene.add(warm); lobby.push(warm);
+  const warm = new THREE.PointLight('#ffd9a8', 1.6, 6, 2); warm.position.set(x - 1.6, y + 2.9, z); scene.add(warm); lobbyLight = warm;   // switched off by intensity, never hidden: hiding a light rebuilds every material
 }
 function setDoors(open) { doorLeaves.forEach(({ pivot, e }) => { pivot.rotation.y = e * open * 1.75; }); }
 
@@ -402,7 +404,7 @@ SCONCES.forEach((p, i) => {
 // ---------- seats ----------
 const SEATS = [];
 HALL.rows.forEach((r, ri) => r.seats.forEach((s) => {
-  SEATS.push({ ...s, row: r.letter, rowIndex: ri, x: colX(s.col), y: r.y, z: r.z });
+  SEATS.push({ ...s, row: r.letter, rowIndex: ri, front: r.front, x: colX(s.col), y: r.y, z: r.z });
 }));
 document.getElementById('seat-total').textContent = SEATS.length;
 
@@ -422,7 +424,8 @@ const frames = new THREE.InstancedMesh(frame, M.frame, SEATS.length);
   const o = new THREE.Object3D();
   SEATS.forEach((s, i) => {
     o.position.set(s.x, s.y, s.z);
-    o.rotation.set(0, Math.atan2(s.x, s.z) * 0.35, 0);
+    // the front section's rows are straight, like the real hall; the raised rows behind turn in a little
+    o.rotation.set(0, s.front ? 0 : Math.atan2(s.x, s.z) * 0.35, 0);
     o.updateMatrix();
     bodies.setMatrixAt(i, o.matrix);
     frames.setMatrixAt(i, o.matrix);
@@ -505,7 +508,22 @@ function flyTo(pos, tgt, fov, dur = 1.6, done) {
   controls.enabled = false;
 }
 
-function showHall(view = 'hall') {
+// fly along one smooth curve through several poses (no stops in between)
+function flyPath(keys, dur, step, done) {
+  const P = new THREE.CatmullRomCurve3(keys.map((k) => k.pos.clone()), false, 'centripetal');
+  const T = new THREE.CatmullRomCurve3(keys.map((k) => k.target.clone()), false, 'centripetal');
+  const F = new THREE.CatmullRomCurve3(keys.map((k) => new THREE.Vector3(k.fov, 0, 0)));
+  anim = { path: { P, T, F }, start: performance.now(), dur: dur * 1000, done, step };
+  controls.enabled = false;
+}
+
+function hallView(view) {
+  const v = { ...VIEWS[view] };
+  if (camera.aspect < 0.8) v.fov = view === 'top' ? 62 : 58;   // portrait phones: see the whole hall
+  return v;
+}
+
+function enterHallMode(view) {
   clearTimeout(showSeat.t);
   real.hide();
   mode = 'hall';
@@ -513,10 +531,13 @@ function showHall(view = 'hall') {
   document.body.classList.remove('in-seat');
   bar.hidden = true;
   paint();
-  const v = { ...VIEWS[view] };
-  if (camera.aspect < 0.8) v.fov = view === 'top' ? 62 : 58;   // portrait phones: see the whole hall
-  flyTo(v.pos, v.target, v.fov, 1.6, () => { controls.target.copy(v.target); controls.enabled = true; });
   setViewButtons(view);
+}
+
+function showHall(view = 'hall') {
+  enterHallMode(view);
+  const v = hallView(view);
+  flyTo(v.pos, v.target, v.fov, 1.6, () => { controls.target.copy(v.target); controls.enabled = true; });
 }
 
 function showSeat(i) {
@@ -535,14 +556,14 @@ function showSeat(i) {
   const fit = THREE.MathUtils.radToDeg(2 * Math.atan(seatTanH(i) / camera.aspect));
   real.hide();
   const id = SEATS[i].id;
-  real.load(id);
+  real.prepare(id);     // decode the picture and place the film now, not mid-flight
   // transition: the camera flies in, and for the last part of the flight the
   // render fades in over it and settles with a slight zoom, so the flight and
   // the real view read as one move
   const dur = far ? 3.0 : 1.2;
   flyTo(eye, seatTarget(i), THREE.MathUtils.clamp(fit, 10, 118), dur);
   clearTimeout(showSeat.t);
-  showSeat.t = setTimeout(() => real.show(id), dur * 1000 * (far ? 0.7 : 0.45));
+  showSeat.t = setTimeout(() => real.show(id), dur * 1000 * (far ? 0.74 : 0.5));
   real.preloadNeighbours(i);
   setViewButtons(null);
 }
@@ -587,12 +608,39 @@ const real = (() => {
   const stage = box.querySelector('.real-stage');
   const btn3d = document.getElementById('btn-3d'), btnReal = document.getElementById('btn-real');
   const cache = new Map();
-  let showing = null, covering = false, coverT = 0;
+  let showing = null, pending = null, covering = false, coverT = 0;
   const has = (id) => !!REAL.VIEWS[id];
+  // the tiny preview, blurred once in a small canvas (a CSS blur on a
+  // full-screen layer makes the GPU stall when it first shows)
+  const blurCache = new Map();
+  function blurred(id, px, dim = 1) {
+    const key = id + '/' + px + '/' + dim;
+    if (blurCache.has(key)) return blurCache.get(key);
+    const p = new Promise((ok) => {
+      const im = new Image();
+      im.onload = () => {
+        const cv = document.createElement('canvas'); cv.width = 160; cv.height = 90;
+        const g = cv.getContext('2d');
+        g.filter = 'blur(' + px + 'px) brightness(' + dim + ')';
+        g.drawImage(im, -px * 2, -px * 2, 160 + px * 4, 90 + px * 4);
+        ok(cv.toDataURL('image/jpeg', 0.85));
+      };
+      im.onerror = () => ok(REAL.VIEWS[id].lq);
+      im.src = REAL.VIEWS[id].lq;
+    });
+    blurCache.set(key, p);
+    return p;
+  }
+  async function setPreview(id) {
+    const [a, b] = await Promise.all([blurred(id, 1.2), blurred(id, 6, 0.55)]);
+    lq.src = a; bg.src = b;
+    await Promise.all([lq.decode().catch(() => {}), bg.decode().catch(() => {})]);
+  }
   const width = () => (innerWidth * Math.min(devicePixelRatio, 2) > 1400 ? 1920 : 1280);
   const url = (id) => `views/${id}-${width()}.webp`;
   function load(id) {
     if (!has(id) || cache.has(id)) return cache.get(id);
+    blurred(id, 1.2); blurred(id, 6, 0.55);       // previews for hovered / neighbouring seats too
     const img = new Image();
     img.decoding = 'async';
     const p = new Promise((ok) => { img.onload = () => img.decode().catch(() => {}).then(ok); img.onerror = ok; });
@@ -600,27 +648,55 @@ const real = (() => {
     cache.set(id, p);
     return p;
   }
+  // lay the view out (still transparent) and decode the sharp picture straight
+  // away, so the fade-in later has nothing left to do but fade
+  function prepare(id) {
+    if (!has(id) || current < 0 || SEATS[current].id !== id) return;
+    pending = id;
+    box.classList.remove('in');
+    hd.classList.remove('in'); hd.removeAttribute('src');
+    lq.src = bg.src = REAL.VIEWS[id].lq;
+    setPreview(id);
+    box.hidden = false;
+    placeFilm(current);
+    const t0 = performance.now();
+    load(id).then(() => {
+      if (pending !== id) return;
+      hd.src = url(id);
+      return hd.decode().catch(() => {}).then(() => {
+        if (pending !== id) return;
+        hd.classList.add('in');
+        window.__realTiming = { id, ms: Math.round(performance.now() - t0) };
+      });
+    });
+  }
+  // lay the view layer out once behind the loading screen, so the first pick
+  // doesn't pay for creating the blur layers and hooking up the film
+  async function warm() {
+    const id = Object.keys(REAL.VIEWS)[0];
+    if (!id) return;
+    await setPreview(id);
+    await load(id);
+    hd.src = url(id); await hd.decode().catch(() => {});
+    box.style.transition = 'none';
+    box.hidden = false; box.classList.add('in'); hd.classList.add('in');
+    if (film) { placeFilm(SEATS.findIndex((s) => s.id === id)); }
+    for (let n = 0; n < 6; n++) await new Promise((r) => requestAnimationFrame(r));
+    box.classList.remove('in'); hd.classList.remove('in'); hd.removeAttribute('src');
+    box.hidden = true;
+    void box.offsetWidth; box.style.transition = '';
+  }
   function show(id) {
     btnReal.hidden = !has(id); btn3d.hidden = true;
     if (!has(id) || current < 0 || SEATS[current].id !== id) return;
+    if (pending !== id) { prepare(id); void box.offsetWidth; }
     showing = id;
-    lq.src = bg.src = REAL.VIEWS[id].lq;
-    hd.classList.remove('in'); hd.removeAttribute('src');
-    box.hidden = false;
-    placeFilm(current);
     requestAnimationFrame(() => box.classList.add('in'));
     clearTimeout(coverT); coverT = setTimeout(() => { covering = showing === id; }, 900);
     btnReal.hidden = true; btn3d.hidden = false;
-    const t0 = performance.now();
-    load(id).then(() => {
-      if (showing !== id) return;
-      hd.src = url(id);
-      hd.classList.add('in');
-      window.__realTiming = { id, ms: Math.round(performance.now() - t0) };
-    });
   }
   function hide() {
-    showing = null; covering = false; clearTimeout(coverT); box.classList.remove('in'); box.hidden = true; dirty = true;
+    showing = null; pending = null; covering = false; clearTimeout(coverT); box.classList.remove('in'); box.hidden = true; dirty = true;
     btn3d.hidden = true; btnReal.hidden = !(current >= 0 && has(SEATS[current].id));
   }
   function preloadNeighbours(i) {
@@ -655,7 +731,7 @@ const real = (() => {
   btn3d.onclick = () => hide();
   btnReal.onclick = () => { if (current >= 0) show(SEATS[current].id); };
   // once the picture fully covers the page the 3D stops drawing (saves battery on phones)
-  return { has, load, show, hide, preloadNeighbours, get on() { return !!showing; }, get covering() { return covering; } };
+  return { has, load, prepare, warm, show, hide, preloadNeighbours, get on() { return !!showing; }, get covering() { return covering; } };
 })();
 const RENDERED = Object.keys(REAL.VIEWS);
 if (RENDERED.length) document.getElementById('hint').textContent = RENDERED.length >= SEATS.length
@@ -771,19 +847,21 @@ addEventListener('resize', resize);
 // Watch how long frames take while things move; if the device can't keep up,
 // step down a tier (fewer pixels, no ceiling lamps, then no glow). Uses the
 // gap between drawn frames, which includes the GPU time the browser waits on.
-const perf = { last: 0, gaps: [] };
+const perf = { last: 0, gaps: [], slow: 0 };
 function adapt(cpuMs, now) {
   if (!anim) { perf.last = 0; return; }               // only judge continuous motion
   const gap = perf.last ? now - perf.last : 0;
   perf.last = now;
-  if (!gap) return;
+  if (!gap || gap > 250) return;                       // a one-off hitch, not the device's speed
   perf.gaps.push(gap);
   if (perf.gaps.length < 9) return;
   const avg = perf.gaps.sort((a, b) => a - b)[4];      // median of 9
   perf.gaps = [];
   window.__perf = { tier: TIERS[tier].name, avgMs: Math.round(avg) };
-  if (avg > 28 && tier < TIERS.length - 1) setTier(tier + 1);
-}function setTier(t) {
+  if (avg > 28 && tier < TIERS.length - 1) { if (++perf.slow >= 2) { perf.slow = 0; setTier(tier + 1); } }
+  else perf.slow = 0;
+}
+function setTier(t) {
   tier = t;
   const q = TIERS[t];
   renderer.setPixelRatio(Math.min(devicePixelRatio, q.dpr));
@@ -801,17 +879,25 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const dir = new THREE.Vector3();
 const sph = new THREE.Spherical();
 const lastLook = { yaw: 0, pitch: 0 };
+const fovV = new THREE.Vector3();
 
 function frameLoop(now) {
   if (anim) {
     const k = Math.min(1, (now - anim.start) / anim.dur);
-    const e = ease(k);
-    camera.position.lerpVectors(anim.p0, anim.p1, e);
-    // arc a little upwards on long flights so the camera doesn't clip the rows
-    if (anim.arc) camera.position.y += Math.sin(Math.PI * e) * Math.min(3, anim.p0.distanceTo(anim.p1) * 0.12);
+    if (anim.path) {
+      const e = 0.5 - Math.cos(Math.PI * k) / 2;        // gentle start and end, no stops in between
+      anim.path.P.getPoint(e, camera.position);
+      anim.path.T.getPoint(e, target);
+      camera.fov = anim.path.F.getPoint(e, fovV).x;
+    } else {
+      const e = ease(k);
+      camera.position.lerpVectors(anim.p0, anim.p1, e);
+      // arc a little upwards on long flights so the camera doesn't clip the rows
+      if (anim.arc) camera.position.y += Math.sin(Math.PI * e) * Math.min(3, anim.p0.distanceTo(anim.p1) * 0.12);
+      target.lerpVectors(anim.t0, anim.t1, e);
+      camera.fov = THREE.MathUtils.lerp(anim.f0, anim.f1, e);
+    }
     if (anim.step) anim.step(k);
-    target.lerpVectors(anim.t0, anim.t1, e);
-    camera.fov = THREE.MathUtils.lerp(anim.f0, anim.f1, e);
     camera.updateProjectionMatrix();
     camera.lookAt(target);
     if (k >= 1) { const d = anim.done; anim = null; if (d) d(); }
@@ -856,25 +942,59 @@ function endIntro() {
   introDone = true;
   removeEventListener('pointerdown', endIntro); removeEventListener('keydown', endIntro);
   setDoors(1);
-  lobby.forEach((o) => { o.visible = false; });
+  hideLobby();
   showHall('hall');
 }
 addEventListener('pointerdown', endIntro); addEventListener('keydown', endIntro);
-setTimeout(() => {
+
+// Build every shader and upload every texture behind the loading screen, so
+// nothing has to be prepared (and the picture freeze) when the hall first
+// comes into view.
+async function warmUp() {
+  const hidden = [];
+  scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+  try { await renderer.compileAsync(scene, camera); } catch (e) { /* older browsers: compiled on first draw */ }
+  const p = camera.position.clone(), q = camera.quaternion.clone(), f = camera.fov;
+  for (const v of [hallView('hall'), hallView('top')]) {
+    camera.position.copy(v.pos); camera.fov = v.fov; camera.updateProjectionMatrix(); camera.lookAt(v.target);
+    composer.render();
+  }
+  hidden.forEach((o) => { o.visible = false; });
+  camera.position.copy(p); camera.quaternion.copy(q); camera.fov = f; camera.updateProjectionMatrix();
+  composer.render();
+  dirty = true;
+  // the seat bar (frosted glass) and the in-seat styles: draw them once now too
+  bar.hidden = false; document.body.classList.add('in-seat');
+  await real.warm();
+  bar.hidden = true; document.body.classList.remove('in-seat');
+}
+
+(async () => {
+  const t0 = performance.now();
+  await warmUp();
+  await new Promise((r) => setTimeout(r, Math.max(0, 600 - (performance.now() - t0))));
   document.getElementById('loading').classList.add('done');
-  // 1. step up to the doors while they swing open
-  flyTo.arc = false; flyTo.step = (k) => setDoors(THREE.MathUtils.smoothstep(k, 0.25, 0.95));
-  flyTo(new THREE.Vector3(-HALF_W - 1.2, eyeY, DOOR.z), new THREE.Vector3(-HALF_W + 2, eyeY - 0.2, DOOR.z), 58, 2.0, () => {
+  if (introDone) return;
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const hv = hallView('hall');
+  // lobby -> through the doors -> turn to the screen -> rise over the hall, in one glide
+  flyPath([
+    { pos: camera.position, target, fov: 55 },
+    { pos: V(-HALF_W - 1.2, eyeY, DOOR.z), target: V(-HALF_W + 2, eyeY - 0.2, DOOR.z), fov: 58 },
+    { pos: V(-HALF_W + 2.2, eyeY, DOOR.z - 0.2), target: V(0, SCREEN.y - 0.5, SCREEN.z), fov: 62 },
+    { pos: hv.pos, target: hv.target, fov: hv.fov },
+  ], 7.0, (k) => {
+    setDoors(THREE.MathUtils.smoothstep(k, 0.06, 0.34));
+    if (k > 0.66) hideLobby();
+  }, () => {
     if (introDone) return;
-    // 2. walk through into the hall, turning towards the screen
-    flyTo.arc = false;
-    flyTo(new THREE.Vector3(-HALF_W + 2.2, eyeY, DOOR.z - 0.2), new THREE.Vector3(0, SCREEN.y - 0.5, SCREEN.z), 62, 2.4, () => {
-      if (introDone) return;
-      // 3. rise to the overview of the whole hall
-      setTimeout(endIntro, 500);
-    });
+    introDone = true;
+    removeEventListener('pointerdown', endIntro); removeEventListener('keydown', endIntro);
+    setDoors(1);
+    enterHallMode('hall');
+    controls.target.copy(hv.target); controls.enabled = true;
   });
-}, 600);
+})();
 
 window.__cinema = { HALL, SEATS, showSeat, showHall, bestSeat, real, RENDERED, setTier, get tier() { return TIERS[tier].name; }, get mode() { return mode; }, get busy() { return !!anim; }, camera };
 

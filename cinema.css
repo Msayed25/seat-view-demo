@@ -57,10 +57,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .real[hidden] { display: none; }
 .real.in { opacity: 1; }
 .real img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.real .real-bg { filter: blur(28px) brightness(.55); transform: scale(1.15); }
+.real .real-bg { transform: scale(1.15); }   /* blurred in a canvas, see cinema.js */
 .real .real-lq, .real .real-hd { transform: scale(1.06); transition: transform 1.4s cubic-bezier(.2,.7,.2,1), opacity .5s ease; }
 .real.in .real-lq, .real.in .real-hd { transform: scale(1); }
-.real .real-lq { filter: blur(6px); }
+.real .real-lq { }
+.real, .real .real-lq, .real .real-hd, .real .real-stage { will-change: opacity, transform; }   /* own GPU layers: the fade never repaints */
 .real .real-hd { opacity: 0; }
 .real .real-hd.in { opacity: 1; }
 /* the film, warped onto the screen in the render; same settle zoom as the picture */
