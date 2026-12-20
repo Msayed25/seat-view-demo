@@ -186,7 +186,7 @@ const M = {
     return m;
   })(),
   frame: new THREE.MeshStandardMaterial({ color: '#0c0c0e', roughness: 0.45, metalness: 0.5 }),    // black metal legs
-  wood: new THREE.MeshStandardMaterial({ color: '#3b2619', roughness: 0.45, metalness: 0.0 }),      // dark wood armrests
+  wood: new THREE.MeshStandardMaterial({ color: '#5c3d25', roughness: 0.4, metalness: 0.0 }),       // brown wood armrests
   gold: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.6, 0.22).multiplyScalar(3.2), toneMapped: false }),
   step: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 0.95, 1.0).multiplyScalar(2.2), toneMapped: false }),
   exit: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 1.0, 0.45).multiplyScalar(1.8), toneMapped: false }),
@@ -416,6 +416,7 @@ const body = mergeGeometries([
   new RoundedBoxGeometry(0.52, 0.17, 0.5, 3, 0.075).translate(0, 0.46, -0.03),                // cushion
   new RoundedBoxGeometry(0.5, 0.44, 0.15, 3, 0.065).rotateX(-0.14).translate(0, 0.79, 0.24),  // lumbar
   new RoundedBoxGeometry(0.55, 0.4, 0.17, 3, 0.08).rotateX(-0.14).translate(0, 1.19, 0.3),    // upper back
+  new THREE.CylinderGeometry(0.07, 0.07, 0.55, 12).toNonIndexed().rotateZ(Math.PI / 2).translate(0, 0.2, 0.01).rotateX(-0.14).translate(0, 1.19, 0.3),   // rolled top edge
 ]);
 const frame = mergeGeometries([                         // black metal legs and arm stalks
   new THREE.BoxGeometry(0.05, 0.28, 0.34).toNonIndexed().translate(-0.31, 0.5, 0.05),
