@@ -948,17 +948,22 @@ function frameLoop(now) {
 // intro: stand in the lobby facing the doors, the doors swing open, walk in,
 // turn to the screen, then rise to the hall view. A click or key skips it.
 const eyeY = DOOR.y + 1.65;
-// a tall phone screen is too narrow for the side door: coming in from there
-// shows a cut-off piece of the screen. Phones start in the middle of the back
-// row instead, facing the screen square on, then rise over the hall.
+// a tall phone screen is too narrow to turn to the screen right inside the side
+// door (it shows a cut-off piece of the screen from the side). Phones come in
+// through the same doors, then walk to the middle of the aisle and face the
+// screen square on before rising over the hall.
 const TALL = camera.aspect < 0.8;
-const BACK_SEAT = { pos: new THREE.Vector3(0, LAST.y + 1.9, BACK - 0.7), target: new THREE.Vector3(0, SCREEN.y - 0.4, SCREEN.z) };
-if (TALL) { camera.position.copy(BACK_SEAT.pos); target.copy(BACK_SEAT.target); camera.fov = 62; }
-else { camera.position.set(-HALF_W - 3.4, eyeY, DOOR.z); target.set(-HALF_W, eyeY - 0.1, DOOR.z); camera.fov = 55; }
+// (phones stand a little nearer the doors, with the lobby a little brighter, so the
+// doors fill the narrow picture instead of a dark wall)
+const START = { pos: new THREE.Vector3(-HALF_W - (TALL ? 2.6 : 3.4), eyeY, DOOR.z), target: new THREE.Vector3(-HALF_W, eyeY - 0.1, DOOR.z) };
+camera.position.copy(START.pos); target.copy(START.target); camera.fov = TALL ? 62 : 55;
+// the orbit controls run while the page loads: aim them at the doors too, or they
+// swing the camera round to a dark corner of the lobby before the walk-in starts
+controls.target.copy(START.target);
 camera.updateProjectionMatrix();
 camera.lookAt(target);
-setDoors(TALL ? 1 : 0);
-if (TALL) hideLobby();
+setDoors(0);
+if (TALL && lobbyLight) lobbyLight.intensity = 3.2;
 paint();
 requestAnimationFrame(frameLoop);
 let introDone = false;
@@ -1003,18 +1008,22 @@ async function warmUp() {
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const hv = hallView('hall');
   // lobby -> through the doors -> turn to the screen -> rise over the hall, in one glide;
-  // on phones: from the middle of the back row, rise straight up, then over the hall
+  // on phones: the same doors, then along the aisle to its middle, facing the screen, then over the hall
+  const screenMid = V(0, SCREEN.y - 0.5, SCREEN.z);
   flyPath(TALL ? [
-    { pos: BACK_SEAT.pos, target: BACK_SEAT.target, fov: 62 },
-    { pos: V(0, LAST.y + 4.6, BACK - 0.4), target: BACK_SEAT.target.clone().lerp(hv.target, 0.5), fov: 60 },
+    { pos: START.pos, target: START.target, fov: 62 },
+    { pos: V(-HALF_W - 1.2, eyeY, DOOR.z), target: V(-HALF_W + 2, eyeY - 0.2, DOOR.z), fov: 62 },
+    { pos: V(-HALF_W + 1.8, eyeY, DOOR.z), target: V(HALF_W, eyeY - 0.3, DOOR.z), fov: 62 },
+    { pos: V(-0.4, eyeY + 0.1, DOOR.z + 0.1), target: V(5.6, eyeY - 0.3, DOOR.z - 1.2), fov: 63 },
+    { pos: V(0, eyeY + 1.3, DOOR.z + 2.4), target: screenMid, fov: 66 },
     { pos: hv.pos, target: hv.target, fov: hv.fov },
   ] : [
-    { pos: camera.position, target, fov: 55 },
+    { pos: START.pos, target: START.target, fov: 55 },
     { pos: V(-HALF_W - 1.2, eyeY, DOOR.z), target: V(-HALF_W + 2, eyeY - 0.2, DOOR.z), fov: 58 },
     { pos: V(-HALF_W + 2.2, eyeY, DOOR.z - 0.2), target: V(0, SCREEN.y - 0.5, SCREEN.z), fov: 62 },
     { pos: hv.pos, target: hv.target, fov: hv.fov },
-  ], 7.0, (k) => {
-    if (!TALL) setDoors(THREE.MathUtils.smoothstep(k, 0.06, 0.34));
+  ], TALL ? 9.5 : 7.0, (k) => {
+    setDoors(THREE.MathUtils.smoothstep(k, TALL ? 0.04 : 0.06, TALL ? 0.22 : 0.34));
     if (k > 0.66) hideLobby();
   }, () => {
     if (introDone) return;
