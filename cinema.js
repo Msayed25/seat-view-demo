@@ -22,12 +22,17 @@ const PRICE = 200;            // sample price, EGP
 const BLOCKS = [[1, 5], [7, 14], [16, 20]];   // columns per block; 6 and 15 are aisles
 const WIDTH = 20;
 
+// rows A-C sit this far further from the screen than first modelled: in the real hall
+// there is room in front of row A, and from 4.5 m the 12 m screen is too close to take in
+const FRONT_SHIFT = 0.8;
+const AISLE_A = 4.8 + FRONT_SHIFT + 2 * 1.12 + 0.56, AISLE_B = 9.9 - 1.15 / 2;   // cross aisle: behind row C to row D
+
 function makeHall() {
   const rnd = mulberry32(19122026);
   const rows = [];
   'ABCDEFGHI'.split('').forEach((letter, i) => {
     const front = i < 3;
-    const z = front ? 4.8 + i * 1.12 : 9.9 + (i - 3) * 1.15;
+    const z = front ? 4.8 + FRONT_SHIFT + i * 1.12 : 9.9 + (i - 3) * 1.15;
     const y = front ? i * 0.12 : 0.75 + (i - 3) * 0.42;
     const seats = [];
     let n = 0;
@@ -213,13 +218,13 @@ function box(w, h, d, mat, x, y, z, parent = scene) {
 }
 
 // floor in front of the rows, tiers, cross aisle
-box(HALF_W * 2, 0.2, 4.25, M.carpet, 0, -0.1, 4.25 / 2);
+box(HALF_W * 2, 0.2, 4.25 + FRONT_SHIFT, M.carpet, 0, -0.1, (4.25 + FRONT_SHIFT) / 2);
 HALL.rows.forEach((r) => {
   const d = r.front ? 1.12 : 1.15;
   const h = r.y + 0.2;
   box(HALF_W * 2, h, d, M.carpet, 0, r.y - h / 2, r.z + 0.02);
 });
-box(HALF_W * 2, 0.5, 1.95, M.carpet, 0, 0.05, 8.4);              // cross aisle, y 0.3
+box(HALF_W * 2, 0.5, AISLE_B - AISLE_A, M.carpet, 0, 0.05, (AISLE_A + AISLE_B) / 2);              // cross aisle, y 0.3
 box(HALF_W * 2, LAST.y + 0.2, BACK - (LAST.z + 0.6), M.carpet, 0, (LAST.y - 0.2) / 2, (LAST.z + 0.6 + BACK) / 2);
 
 // side walls: tall slate panels with dark grooves, a small lamp in each panel
