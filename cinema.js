@@ -714,7 +714,9 @@ const real = (() => {
       if (showing !== id) return;
       hd.classList.add('in');
       requestAnimationFrame(() => box.classList.add('in'));
-      clearTimeout(coverT); coverT = setTimeout(() => { covering = showing === id; }, 400);
+      // phones stop drawing the 3D behind the picture to save battery; computers keep
+      // drawing, because stopping and restarting it makes the film skip for a moment
+      clearTimeout(coverT); coverT = setTimeout(() => { covering = mobile && showing === id; }, 400);
     });
     btnReal.hidden = true; btn3d.hidden = true;
   }
