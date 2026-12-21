@@ -522,6 +522,12 @@ function seatTanH(i) {
 
 function flyTo(pos, tgt, fov, dur = 1.6, done) {
   anim = { p0: camera.position.clone(), p1: pos.clone(), t0: target.clone(), t1: tgt.clone(), f0: camera.fov, f1: fov, start: performance.now(), dur: dur * 1000, done, arc: flyTo.arc !== false, step: flyTo.step };
+  // turn the view direction evenly over the flight; moving the look-at point in a
+  // straight line packs the turn into the last moment when it ends close to the
+  // camera (seat views look 1 m ahead), so the front rows tilted up with a jolt
+  anim.d0 = camera.getWorldDirection(new THREE.Vector3());
+  anim.turn = new THREE.Quaternion().setFromUnitVectors(anim.d0, tgt.clone().sub(pos).normalize());
+  anim.r0 = target.distanceTo(camera.position); anim.r1 = tgt.distanceTo(pos);
   flyTo.arc = true; flyTo.step = null;
   controls.enabled = false;
 }
@@ -906,6 +912,7 @@ const dir = new THREE.Vector3();
 const sph = new THREE.Spherical();
 const lastLook = { yaw: 0, pitch: 0 };
 const fovV = new THREE.Vector3();
+const turnQ = new THREE.Quaternion();
 
 function frameLoop(now) {
   if (anim) {
@@ -920,7 +927,8 @@ function frameLoop(now) {
       camera.position.lerpVectors(anim.p0, anim.p1, e);
       // arc a little upwards on long flights so the camera doesn't clip the rows
       if (anim.arc) camera.position.y += Math.sin(Math.PI * e) * Math.min(3, anim.p0.distanceTo(anim.p1) * 0.12);
-      target.lerpVectors(anim.t0, anim.t1, e);
+      turnQ.identity().slerp(anim.turn, e);
+      target.copy(camera.position).addScaledVector(dir.copy(anim.d0).applyQuaternion(turnQ), THREE.MathUtils.lerp(anim.r0, anim.r1, e));
       camera.fov = THREE.MathUtils.lerp(anim.f0, anim.f1, e);
     }
     if (anim.step) anim.step(k);
