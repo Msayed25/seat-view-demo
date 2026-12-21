@@ -67,10 +67,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* the film, warped onto the screen in the render; same settle zoom as the picture */
 .real .real-stage { position: absolute; inset: 0; }
 
-.real .real-stage video { position: absolute; left: 0; top: 0; transform-origin: 0 0; filter: brightness(1.12) contrast(.9) saturate(.9); }
+/* projected, not pasted: a little soft, blacks lifted (a lit screen is never pure black),
+   edges faded over a few pixels, a falloff towards the corners, the film's own light
+   glowing around the screen, and fine moving grain over photo and film together */
+.real .real-stage video { position: absolute; left: 0; top: 0; transform-origin: 0 0; filter: brightness(1.06) contrast(.9) saturate(.92);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 5px, #000 calc(100% - 5px), transparent), linear-gradient(to bottom, transparent, #000 5px, #000 calc(100% - 5px), transparent);
+  -webkit-mask-composite: source-in; mask-composite: intersect; }
+.real .film-shade { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none;
+  background: radial-gradient(ellipse 75% 80% at 50% 46%, rgba(255,250,240,.06) 0%, rgba(0,0,0,0) 45%, rgba(0,0,0,.26) 100%); }
+.real .film-glow { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; opacity: .4; }
+.real .real-grain { position: absolute; inset: -80px; pointer-events: none; opacity: .035; animation: grain .5s steps(5) infinite; }
+@keyframes grain { 0% { transform: translate(0, 0); } 20% { transform: translate(-37px, 21px); } 40% { transform: translate(28px, -44px); } 60% { transform: translate(-15px, 52px); } 80% { transform: translate(46px, 9px); } 100% { transform: translate(0, 0); } }
 .film { position: fixed; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
 .real .real-stage .film { opacity: 1; width: auto; height: auto; }
 .btn[hidden] { display: none; }
+/* wide window, but zooming would cut the screen off (corner seats): the whole picture */
+.real.whole .real-lq, .real.whole .real-hd { object-fit: contain; }
+.real.whole .real-bg { opacity: .3; }   /* the blurred fill at the sides: dark, like the hall */
 /* narrower than the render (phones): show the whole picture, never crop the screen */
 @media (max-aspect-ratio: 16/9) {
   .real .real-lq, .real .real-hd { object-fit: contain; }
@@ -79,7 +92,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
      hall instead, so the picture sits in the dark like in the cinema. */
   .real .real-bg { display: none; }
   /* the film laid over the screen: no extra brightening on phones, it looked washed out white */
-  .real .real-stage video { filter: contrast(1.06) saturate(1.05); }
+  .real .real-stage video { filter: contrast(.92) saturate(1.02); }
 }
 
 body.in-seat .brand, body.in-seat .legend, body.in-seat .hint, body.in-seat .disclaimer { opacity: 0; pointer-events: none; }

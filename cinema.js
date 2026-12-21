@@ -25,14 +25,18 @@ const WIDTH = 20;
 // rows A-C sit this far further from the screen than first modelled: in the real hall
 // there is room in front of row A, and from 4.5 m the 12 m screen is too close to take in
 const FRONT_SHIFT = 0.8;
-const AISLE_A = 4.8 + FRONT_SHIFT + 2 * 1.12 + 0.56, AISLE_B = 9.9 - 1.15 / 2;   // cross aisle: behind row C to row D
+// every row sits this much further back, and the screen 1 m lower, to follow common
+// cinema design rules: front row about 0.6 x the screen width away, and no more than
+// about 35 degrees up to the top of the screen from there (it was 49)
+const ROW_SHIFT = 2.0;
+const AISLE_A = 4.8 + ROW_SHIFT + FRONT_SHIFT + 2 * 1.12 + 0.56, AISLE_B = 9.9 + ROW_SHIFT - 1.15 / 2;   // cross aisle: behind row C to row D
 
 function makeHall() {
   const rnd = mulberry32(19122026);
   const rows = [];
   'ABCDEFGHI'.split('').forEach((letter, i) => {
     const front = i < 3;
-    const z = front ? 4.8 + FRONT_SHIFT + i * 1.12 : 9.9 + (i - 3) * 1.15;
+    const z = front ? 4.8 + ROW_SHIFT + FRONT_SHIFT + i * 1.12 : 9.9 + ROW_SHIFT + (i - 3) * 1.15;
     const y = front ? i * 0.12 : 0.75 + (i - 3) * 0.42;
     const seats = [];
     let n = 0;
@@ -53,7 +57,7 @@ const HALF_W = 7.6;
 const CEIL = 8.6;
 const LAST = HALL.rows[HALL.rows.length - 1];
 const BACK = LAST.z + 1.55;
-const SCREEN = { w: 12.2, h: 5.1, y: 4.75, z: 0.35 };
+const SCREEN = { w: 12.2, h: 5.1, y: 3.75, z: 0.35 };
 const AISLE_X = [6, 15].map(colX);
 
 function colX(col) { return (col - (HALL.width + 1) / 2) * SEAT_X; }
@@ -218,7 +222,7 @@ function box(w, h, d, mat, x, y, z, parent = scene) {
 }
 
 // floor in front of the rows, tiers, cross aisle
-box(HALF_W * 2, 0.2, 4.25 + FRONT_SHIFT, M.carpet, 0, -0.1, (4.25 + FRONT_SHIFT) / 2);
+box(HALF_W * 2, 0.2, 4.25 + ROW_SHIFT + FRONT_SHIFT, M.carpet, 0, -0.1, (4.25 + ROW_SHIFT + FRONT_SHIFT) / 2);
 HALL.rows.forEach((r) => {
   const d = r.front ? 1.12 : 1.15;
   const h = r.y + 0.2;
@@ -264,7 +268,7 @@ function sconce(x, y, z, nx) {
 const DOOR = { z: 0, w: 1.3, h: 2.3, y: 0.3 };
 for (const s of [-1, 1]) {
   const n = Math.floor((BACK - 0.6) / PANEL), z0 = (BACK - n * PANEL) / 2;
-  const doorK = s < 0 ? Math.round((8.4 - z0) / PANEL - 0.5) : -1;      // the panel nearest the cross aisle
+  const doorK = s < 0 ? Math.round((8.4 + ROW_SHIFT - z0) / PANEL - 0.5) : -1;      // the panel nearest the cross aisle
   if (doorK >= 0) {
     DOOR.z = z0 + (doorK + 0.5) * PANEL;
     const a = DOOR.z - DOOR.w / 2, b = DOOR.z + DOOR.w / 2, top = DOOR.y + DOOR.h;
@@ -376,7 +380,7 @@ HALL.rows.forEach((r) => {
 const LAMPS = [];
 const sky = new THREE.HemisphereLight('#5d6674', '#0a0a0c', 0.35);
 scene.add(sky);
-const screenLight = new THREE.RectAreaLight('#e4e8ef', 5.5, SCREEN.w, SCREEN.h);
+const screenLight = new THREE.RectAreaLight('#e4e8ef', 7.5, SCREEN.w, SCREEN.h);   // rows sit 2 m further back now, so a little stronger
 screenLight.position.set(0, SCREEN.y, SCREEN.z + 0.05);
 screenLight.lookAt(0, SCREEN.y, 10);
 scene.add(screenLight);
@@ -473,8 +477,8 @@ const look = { yaw: 0, pitch: 0 };
 const target = new THREE.Vector3();
 const VIEWS = {
   // aimed so the whole film screen fits with a little room above it (it used to cut the top edge)
-  hall: { pos: new THREE.Vector3(0, 13.5, 26), target: new THREE.Vector3(0, 2.4, 8.2), fov: 43 },
-  top: { pos: new THREE.Vector3(0, 31, 8.7), target: new THREE.Vector3(0, 0, 8.6), fov: 40 },
+  hall: { pos: new THREE.Vector3(0, 13.5, 28), target: new THREE.Vector3(0, 1.6, 10.2), fov: 43 },
+  top: { pos: new THREE.Vector3(0, 35, 9.9), target: new THREE.Vector3(0, 0, 9.8), fov: 40 },
 };
 let anim = null;
 let dirty = true;                 // draw the next frame (set by anything that changes the picture)
@@ -622,6 +626,32 @@ const real = (() => {
   const box = document.getElementById('real');
   const lq = box.querySelector('.real-lq'), hd = box.querySelector('.real-hd'), bg = box.querySelector('.real-bg');
   const stage = box.querySelector('.real-stage');
+  // so the film reads as light on a screen rather than a video pasted on a photo:
+  // a soft glow of the film's own colours around the screen, a darker falloff
+  // towards the screen edges, and moving grain over film and photo alike
+  // (the glow is blurred inside this tiny canvas: a CSS blur on the big warped
+  // layer would be redone for every film frame and made the picture stutter)
+  const glow = document.createElement('canvas'); glow.className = 'film-glow'; glow.width = 52; glow.height = 32;
+  const glowG = glow.getContext('2d');
+  glowG.filter = 'blur(3.5px) saturate(1.3)';
+  const shade = document.createElement('div'); shade.className = 'film-shade';
+  const grain = document.createElement('div'); grain.className = 'real-grain';
+  {
+    const c = document.createElement('canvas'); c.width = c.height = 160;
+    const g = c.getContext('2d'), im = g.createImageData(160, 160);
+    for (let i = 0; i < im.data.length; i += 4) { const n = Math.random() * 255; im.data[i] = im.data[i + 1] = im.data[i + 2] = n; im.data[i + 3] = 255; }
+    g.putImageData(im, 0, 0); grain.style.backgroundImage = `url(${c.toDataURL()})`;
+  }
+  stage.append(glow, shade); box.appendChild(grain);
+  let glowOn = false;
+  function glowTick() {
+    if (!glowOn || !film) return;
+    // the film sits in the middle of the glow area (1.3 x 1.6 the screen, a little low)
+    const fw = glow.width / 1.3, fh = glow.height / 1.6;
+    glowG.clearRect(0, 0, glow.width, glow.height);
+    try { glowG.drawImage(film.video, (glow.width - fw) / 2, (glow.height - fh) / 2 - glow.height * 0.1 / 1.6, fw, fh); } catch (e) { /* not ready yet */ }
+    if (film.video.requestVideoFrameCallback) film.video.requestVideoFrameCallback(glowTick); else setTimeout(glowTick, 80);
+  }
   const btn3d = document.getElementById('btn-3d'), btnReal = document.getElementById('btn-real');
   const cache = new Map();
   let showing = null, pending = null, ready = null, covering = false, coverT = 0;
@@ -720,7 +750,7 @@ const real = (() => {
     btnReal.hidden = true; btn3d.hidden = true;
   }
   function hide() {
-    showing = null; pending = null; covering = false; clearTimeout(coverT); box.classList.remove('in'); box.hidden = true; dirty = true;
+    showing = null; pending = null; covering = false; glowOn = false; clearTimeout(coverT); box.classList.remove('in'); box.hidden = true; dirty = true;
     btn3d.hidden = true; btnReal.hidden = true;
   }
   function preloadNeighbours(i) {
@@ -735,21 +765,35 @@ const real = (() => {
   function placeFilm(i) {
     if (!film || i < 0) return;
     if (film.video.parentNode !== stage) stage.appendChild(film.video);
+    if (glow.nextSibling !== film.video) stage.insertBefore(glow, film.video);   // glow under the film, shade over it
+    if (film.video.nextSibling !== shade) stage.appendChild(shade);
     const eye = seatEye(i), tanH = seatTanH(i), tanV = tanH * 9 / 16;
     const f = seatTarget(i).sub(eye).normalize();
     const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
     const u = new THREE.Vector3().crossVectors(r, f);
     // where the 16:9 picture sits on the page (cover, or contain on narrow screens)
-    const W = innerWidth, H = innerHeight, contain = W / H <= 16 / 9;
-    const k = contain ? Math.min(W / 16, H / 9) : Math.max(W / 16, H / 9);
-    const pw = 16 * k, ph = 9 * k, ox = (W - pw) / 2, oy = (H - ph) / 2;
+    const W = innerWidth, H = innerHeight;
+    let contain = W / H <= 16 / 9, pw, ph, ox, oy;
+    const fit = () => { const k = contain ? Math.min(W / 16, H / 9) : Math.max(W / 16, H / 9); pw = 16 * k; ph = 9 * k; ox = (W - pw) / 2; oy = (H - ph) / 2; };
     const proj = (c) => { const d = c.clone().sub(eye), z = d.dot(f); return [ox + (d.dot(r) / z / tanH + 1) / 2 * pw, oy + (1 - d.dot(u) / z / tanV) / 2 * ph]; };
+    // windows wider than the picture zoom it to fill; if that would cut off part of the
+    // screen (the corner seats on a wide laptop), show the whole picture instead
+    fit();
+    if (!contain && SCREEN_CORNERS.some((c) => { const [x, yy] = proj(c); return x < 0 || x > W || yy < 0 || yy > H; })) { contain = true; fit(); }
+    box.classList.toggle('whole', contain && W / H > 16 / 9);
     // a touch larger than the screen, so the film covers the render's bright white screen edge
     const { y, z } = SCREEN, w = SCREEN.w * 1.012, h = SCREEN.h * 1.02;
     const dst = [[-w / 2, y + h / 2], [w / 2, y + h / 2], [w / 2, y - h / 2], [-w / 2, y - h / 2]].map(([x, yy]) => proj(new THREE.Vector3(x, yy, z)));
     const vw = 1000, vh = 1000 * h / w;
     film.video.style.width = vw + 'px'; film.video.style.height = vh + 'px';
     film.video.style.transform = homography([[0, 0], [vw, 0], [vw, vh], [0, vh]], dst);
+    shade.style.width = vw + 'px'; shade.style.height = vh + 'px'; shade.style.transform = film.video.style.transform;
+    // the glow: the film's colours, blurred, over an area a bit larger than the screen
+    const gw = SCREEN.w * 1.3, gh = SCREEN.h * 1.6, gy = y - SCREEN.h * 0.1;
+    const gdst = [[-gw / 2, gy + gh / 2], [gw / 2, gy + gh / 2], [gw / 2, gy - gh / 2], [-gw / 2, gy - gh / 2]].map(([x, yy]) => proj(new THREE.Vector3(x, yy, z)));
+    glow.style.width = vw + 'px'; glow.style.height = vw * gh / gw + 'px';
+    glow.style.transform = homography([[0, 0], [vw, 0], [vw, vw * gh / gw], [0, vw * gh / gw]], gdst);
+    if (!glowOn) { glowOn = true; glowTick(); }
     film.video.play().catch(() => {});
   }
   addEventListener('resize', () => { if (showing) placeFilm(current); });
