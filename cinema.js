@@ -278,10 +278,9 @@ for (const s of [-1, 1]) {
   } else box(0.1, wallH, BACK, M.wall, s * (HALF_W + 0.05), wallH / 2 - 0.3, BACK / 2);
   for (let k = 0; k <= n; k++) box(0.04, wallH, 0.05, M.groove, s * (HALF_W - 0.005), wallH / 2 - 0.3, z0 + k * PANEL);
   for (let k = 0; k < n; k++) { if (k === doorK) continue; const z = z0 + (k + 0.5) * PANEL; sconce(s * (HALF_W - 0.06), floorY(z) + 2.6, z, -s); }
-  // tall pillars either side of the screen, each with its own lamp
+  // tall pillars either side of the screen (no lamps on them: nothing lit around the picture)
   const px = s * (SCREEN.w / 2 + 0.8);
   box(0.9, wallH, 0.25, M.wall, px, wallH / 2 - 0.3, 0.12);
-  sconce(px, 3.4, 0.28, 0);
 }
 // screen wall, masking, screen
 box(HALF_W * 2, wallH, 0.2, M.black, 0, wallH / 2 - 0.3, -0.1);
@@ -343,11 +342,7 @@ hide.ceiling.push(ceiling);
     const d = new THREE.Mesh(g, M.lamp); d.position.set(s * (HALF_W - 1.4), CEIL - 0.01, z); scene.add(d); hide.ceiling.push(d);
   }
 }
-for (const s of [-1, 1]) {
-  // exit signs
-  box(0.5, 0.22, 0.05, M.exit, s * (HALF_W - 1.1), 2.7, 0.06);
-  box(0.5, 0.22, 0.05, M.exit, s * (HALF_W - 1.1), LAST.y + 2.5, BACK - 0.03);
-}
+// no exit signs by the screen or on the back wall: the only way in and out is the side door (its sign is over it)
 // a thin white LED line under the edge of each tier
 HALL.rows.forEach((r) => { if (r.y > 0.05) box(HALF_W * 2 - 0.4, 0.012, 0.012, M.step, 0, r.y - 0.035, r.z + 0.02 - 0.575); });// step lights along the aisles
 HALL.rows.forEach((r) => {
@@ -771,16 +766,27 @@ const real = (() => {
     const f = seatTarget(i).sub(eye).normalize();
     const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
     const u = new THREE.Vector3().crossVectors(r, f);
-    // where the 16:9 picture sits on the page (cover, or contain on narrow screens)
-    const W = innerWidth, H = innerHeight;
-    let contain = W / H <= 16 / 9, pw, ph, ox, oy;
-    const fit = () => { const k = contain ? Math.min(W / 16, H / 9) : Math.max(W / 16, H / 9); pw = 16 * k; ph = 9 * k; ox = (W - pw) / 2; oy = (H - ph) / 2; };
-    const proj = (c) => { const d = c.clone().sub(eye), z = d.dot(f); return [ox + (d.dot(r) / z / tanH + 1) / 2 * pw, oy + (1 - d.dot(u) / z / tanV) / 2 * ph]; };
-    // windows wider than the picture zoom it to fill; if that would cut off part of the
-    // screen (the corner seats on a wide laptop), show the whole picture instead
-    fit();
-    if (!contain && SCREEN_CORNERS.some((c) => { const [x, yy] = proj(c); return x < 0 || x > W || yy < 0 || yy > H; })) { contain = true; fit(); }
-    box.classList.toggle('whole', contain && W / H > 16 / 9);
+    // Where the 16:9 picture sits on the page. Every seat must see the WHOLE film
+    // screen, on any window: the screen has to fit above the seat bar with a small
+    // margin. Within that, the picture is as large as possible (never more than
+    // filling the window) and as centred as it can be.
+    const W = innerWidth, H = innerHeight, m = Math.max(12, Math.round(W * 0.025));
+    const bb = bar && !bar.hidden ? bar.getBoundingClientRect() : null;
+    const bottom = bb && bb.height ? bb.top - m : H - (mobile ? 230 : 100);
+    // and below the view buttons when they sit at the top of the window
+    const vb = document.querySelector('.views')?.getBoundingClientRect();
+    const top = vb && vb.height && vb.bottom < H / 2 ? vb.bottom + 8 : m;
+    const uv = (c) => { const d = c.clone().sub(eye), z = d.dot(f); return [(d.dot(r) / z / tanH + 1) / 2, (1 - d.dot(u) / z / tanV) / 2]; };
+    // (the film is laid 1-2% larger than the screen, see below: fit that size)
+    const cs = SCREEN_CORNERS.map((c) => uv(new THREE.Vector3(c.x * 1.012, SCREEN.y + (c.y - SCREEN.y) * 1.02, c.z))), us = cs.map((p) => p[0]), vs = cs.map((p) => p[1]);
+    const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+    const k = Math.min(Math.max(W / 16, H / 9), (W - 2 * m) / (16 * (u1 - u0)), (bottom - top) / (9 * (v1 - v0)));
+    const pw = 16 * k, ph = 9 * k;
+    const clamp = (x, lo, hi) => Math.min(Math.max(x, lo), hi);
+    const ox = clamp((W - pw) / 2, m - u0 * pw, W - m - u1 * pw);
+    const oy = clamp((H - ph) / 2, top - v0 * ph, bottom - v1 * ph);
+    for (const im of [lq, hd]) Object.assign(im.style, { left: ox + 'px', top: oy + 'px', width: pw + 'px', height: ph + 'px', right: 'auto', bottom: 'auto', objectFit: 'fill' });
+    const proj = (c) => { const [a, b] = uv(c); return [ox + a * pw, oy + b * ph]; };
     // a touch larger than the screen, so the film covers the render's bright white screen edge
     const { y, z } = SCREEN, w = SCREEN.w * 1.012, h = SCREEN.h * 1.02;
     const dst = [[-w / 2, y + h / 2], [w / 2, y + h / 2], [w / 2, y - h / 2], [-w / 2, y - h / 2]].map(([x, yy]) => proj(new THREE.Vector3(x, yy, z)));

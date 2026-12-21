@@ -81,9 +81,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .film { position: fixed; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
 .real .real-stage .film { opacity: 1; width: auto; height: auto; }
 .btn[hidden] { display: none; }
-/* wide window, but zooming would cut the screen off (corner seats): the whole picture */
-.real.whole .real-lq, .real.whole .real-hd { object-fit: contain; }
-.real.whole .real-bg { opacity: .3; }   /* the blurred fill at the sides: dark, like the hall */
+/* the sharp picture is placed by cinema.js (placeFilm) so the whole film screen always shows above the seat bar */
+.real .real-bg { opacity: .3; }   /* the blurred fill around it: dark, like the hall */
 /* narrower than the render (phones): show the whole picture, never crop the screen */
 @media (max-aspect-ratio: 16/9) {
   .real .real-lq, .real .real-hd { object-fit: contain; }
