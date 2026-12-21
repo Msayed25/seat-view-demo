@@ -284,21 +284,13 @@ box(HALF_W * 2, wallH, 0.2, M.black, 0, wallH / 2 - 0.3, -0.1);
 const screen = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), M.screen);
 screen.position.set(0, SCREEN.y, SCREEN.z);
 scene.add(screen);
-// a real frame around the screen (same as the renders)
+// a thin plain black frame around the screen, as in the real hall (same as the renders)
 {
-  // graphite bezel with a thin brushed-brass lip next to the picture
-  const FR = 0.24, T = 0.03, zf = SCREEN.z + 0.03, W = SCREEN.w / 2 + T, H = SCREEN.h / 2 + T;
-  const bar = (w, h, x, y) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, 0.16, 2, 0.03), M.bezel); m.position.set(x, y, zf); scene.add(m); };
-  bar(2 * (W + FR), FR, 0, SCREEN.y + H + FR / 2);
-  bar(2 * (W + FR), FR, 0, SCREEN.y - H - FR / 2);
-  bar(FR, 2 * H, -W - FR / 2, SCREEN.y);
-  bar(FR, 2 * H, W + FR / 2, SCREEN.y);
-  const brass = new THREE.MeshStandardMaterial({ color: '#b8925c', roughness: 0.3, metalness: 1 });
-  box(2 * W, T, 0.05, brass, 0, SCREEN.y + SCREEN.h / 2 + T / 2, SCREEN.z + 0.1);
-  box(2 * W, T, 0.05, brass, 0, SCREEN.y - SCREEN.h / 2 - T / 2, SCREEN.z + 0.1);
-  box(T, SCREEN.h, 0.05, brass, -SCREEN.w / 2 - T / 2, SCREEN.y, SCREEN.z + 0.1);
-  box(T, SCREEN.h, 0.05, brass, SCREEN.w / 2 + T / 2, SCREEN.y, SCREEN.z + 0.1);
-  box(2 * (W + FR), 2 * (H + FR), 0.04, M.black, 0, SCREEN.y, SCREEN.z - 0.06);
+  const FR = 0.06, D = 0.04, zf = SCREEN.z + D / 2, W = SCREEN.w / 2, H = SCREEN.h / 2;
+  box(2 * (W + FR), FR, D, M.black, 0, SCREEN.y + H + FR / 2, zf);
+  box(2 * (W + FR), FR, D, M.black, 0, SCREEN.y - H - FR / 2, zf);
+  box(FR, 2 * H, D, M.black, -W - FR / 2, SCREEN.y, zf);
+  box(FR, 2 * H, D, M.black, W + FR / 2, SCREEN.y, zf);
 }
 
 // back wall with the projection window
