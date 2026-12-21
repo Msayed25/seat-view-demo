@@ -480,7 +480,8 @@ let mode = 'hall';               // 'hall' | 'seat'
 const look = { yaw: 0, pitch: 0 };
 const target = new THREE.Vector3();
 const VIEWS = {
-  hall: { pos: new THREE.Vector3(0, 13.5, 26), target: new THREE.Vector3(0, 1.2, 8.2), fov: 40 },
+  // aimed so the whole film screen fits with a little room above it (it used to cut the top edge)
+  hall: { pos: new THREE.Vector3(0, 13.5, 26), target: new THREE.Vector3(0, 2.4, 8.2), fov: 43 },
   top: { pos: new THREE.Vector3(0, 31, 8.7), target: new THREE.Vector3(0, 0, 8.6), fov: 40 },
 };
 let anim = null;
