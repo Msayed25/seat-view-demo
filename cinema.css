@@ -82,7 +82,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .real .real-stage .film { opacity: 1; width: auto; height: auto; }
 .btn[hidden] { display: none; }
 /* the sharp picture is placed by cinema.js (placeFilm) so the whole film screen always shows above the seat bar */
-.real .real-bg { opacity: .3; }   /* the blurred fill around it: dark, like the hall */
+/* around it the 3D hall stays visible: the flight lands on exactly this frame, so
+   the photo takes over in place; its edges fade softly into the 3D (no seam) */
+.real { background: transparent; }
+.real .real-bg { display: none; }
+.real .real-lq, .real .real-hd {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent), linear-gradient(transparent, #000 4%, #000 96%, transparent);
+  -webkit-mask-composite: source-in; mask-composite: intersect; }
 /* narrower than the render (phones): show the whole picture, never crop the screen */
 @media (max-aspect-ratio: 16/9) {
   .real .real-lq, .real .real-hd { object-fit: contain; }

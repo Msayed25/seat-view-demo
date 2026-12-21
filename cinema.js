@@ -512,8 +512,50 @@ function seatTanH(i) {
   return Math.max(tx, ty * 16 / 9) * 1.06;
 }
 
+// Where a seat's 16:9 render sits in the window. Every seat must see the WHOLE
+// film screen on any window: the screen fits between the view buttons and the
+// seat bar with a small margin; within that the picture is as large as possible
+// (never more than filling the window) and as centred as it can be.
+// The photo (placeFilm) and the 3D camera at the end of the flight (showSeat)
+// both use this, so the flight lands exactly on the render: no jump.
+function seatFrame(i) {
+  const eye = seatEye(i), tanH = seatTanH(i), tanV = tanH * 9 / 16;
+  const f = seatTarget(i).sub(eye).normalize();
+  const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
+  const u = new THREE.Vector3().crossVectors(r, f);
+  const W = innerWidth, H = innerHeight, m = Math.max(12, Math.round(W * 0.025));
+  const bb = bar && !bar.hidden ? bar.getBoundingClientRect() : null;
+  const bottom = bb && bb.height ? bb.top - m : H - (mobile ? 230 : 100);
+  // and below the view buttons when they sit at the top of the window
+  const vb = document.querySelector('.views')?.getBoundingClientRect();
+  const top = vb && vb.height && vb.bottom < H / 2 ? vb.bottom + 8 : m;
+  const uv = (c) => { const d = c.clone().sub(eye), z = d.dot(f); return [(d.dot(r) / z / tanH + 1) / 2, (1 - d.dot(u) / z / tanV) / 2]; };
+  // (the film is laid 1-2% larger than the screen: fit that size)
+  const cs = SCREEN_CORNERS.map((c) => uv(new THREE.Vector3(c.x * 1.012, SCREEN.y + (c.y - SCREEN.y) * 1.02, c.z)));
+  const us = cs.map((p) => p[0]), vs = cs.map((p) => p[1]);
+  const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
+  const k = Math.min(Math.max(W / 16, H / 9), (W - 2 * m) / (16 * (u1 - u0)), (bottom - top) / (9 * (v1 - v0)));
+  const pw = 16 * k, ph = 9 * k;
+  const clamp = (x, lo, hi) => Math.min(Math.max(x, lo), hi);
+  const ox = clamp((W - pw) / 2, m - u0 * pw, W - m - u1 * pw);
+  const oy = clamp((H - ph) / 2, top - v0 * ph, bottom - v1 * ph);
+  // the 3D camera that shows the same picture: its field of view for the whole
+  // window, and how far the picture's centre sits off the window's centre
+  const fov = THREE.MathUtils.radToDeg(2 * Math.atan(tanV * H / ph));
+  return { eye, f, r, u, tanH, tanV, uv, pw, ph, ox, oy, fov, shift: { x: ox + pw / 2 - W / 2, y: oy + ph / 2 - H / 2 } };
+}
+// the 3D picture's centre, moved off the window's centre (seat views only)
+const shift = { x: 0, y: 0 };
+function applyShift() {
+  if (Math.abs(shift.x) < 0.01 && Math.abs(shift.y) < 0.01) { if (camera.view && camera.view.enabled) camera.clearViewOffset(); return; }
+  const W = innerWidth, H = innerHeight;
+  camera.setViewOffset(W, H, -shift.x, -shift.y, W, H);
+}
+
 function flyTo(pos, tgt, fov, dur = 1.6, done) {
-  anim = { p0: camera.position.clone(), p1: pos.clone(), t0: target.clone(), t1: tgt.clone(), f0: camera.fov, f1: fov, start: performance.now(), dur: dur * 1000, done, arc: flyTo.arc !== false, step: flyTo.step };
+  anim = { p0: camera.position.clone(), p1: pos.clone(), t0: target.clone(), t1: tgt.clone(), f0: camera.fov, f1: fov, start: performance.now(), dur: dur * 1000, done, arc: flyTo.arc !== false, step: flyTo.step,
+    s0: { ...shift }, s1: flyTo.shift || { x: 0, y: 0 } };
+  flyTo.shift = null;
   // turn the view direction evenly over the flight; moving the look-at point in a
   // straight line packs the turn into the last moment when it ends close to the
   // camera (seat views look 1 m ahead), so the front rows tilted up with a jolt
@@ -566,10 +608,8 @@ function showSeat(i) {
   paint();
   const eye = seatEye(i);
   const far = camera.position.distanceTo(eye) > 6;
-  // same width of view as the renders (about 69° across) on any screen shape,
-  // so the render lines up with the 3D when it fades in
-  // same width of view as the seat's render, on any screen shape
-  const fit = THREE.MathUtils.radToDeg(2 * Math.atan(seatTanH(i) / camera.aspect));
+  // the flight ends on exactly the picture the render shows (same size, same place)
+  const fr = seatFrame(i);
   real.hide();
   const id = SEATS[i].id;
   real.prepare(id);     // decode the picture and place the film now, not mid-flight
@@ -578,7 +618,8 @@ function showSeat(i) {
   // the flight ends exactly on the render's framing, so the render simply
   // takes over when the camera arrives (no fade, no zoom)
   clearTimeout(showSeat.t);
-  flyTo(eye, seatTarget(i), THREE.MathUtils.clamp(fit, 10, 118), dur, () => { if (current === i) real.show(id); });
+  flyTo.shift = fr.shift;
+  flyTo(eye, seatTarget(i), fr.fov, dur, () => { if (current === i) real.show(id); });
   real.preloadNeighbours(i);
   setViewButtons(null);
 }
@@ -762,29 +803,8 @@ const real = (() => {
     if (film.video.parentNode !== stage) stage.appendChild(film.video);
     if (glow.nextSibling !== film.video) stage.insertBefore(glow, film.video);   // glow under the film, shade over it
     if (film.video.nextSibling !== shade) stage.appendChild(shade);
-    const eye = seatEye(i), tanH = seatTanH(i), tanV = tanH * 9 / 16;
-    const f = seatTarget(i).sub(eye).normalize();
-    const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
-    const u = new THREE.Vector3().crossVectors(r, f);
-    // Where the 16:9 picture sits on the page. Every seat must see the WHOLE film
-    // screen, on any window: the screen has to fit above the seat bar with a small
-    // margin. Within that, the picture is as large as possible (never more than
-    // filling the window) and as centred as it can be.
-    const W = innerWidth, H = innerHeight, m = Math.max(12, Math.round(W * 0.025));
-    const bb = bar && !bar.hidden ? bar.getBoundingClientRect() : null;
-    const bottom = bb && bb.height ? bb.top - m : H - (mobile ? 230 : 100);
-    // and below the view buttons when they sit at the top of the window
-    const vb = document.querySelector('.views')?.getBoundingClientRect();
-    const top = vb && vb.height && vb.bottom < H / 2 ? vb.bottom + 8 : m;
-    const uv = (c) => { const d = c.clone().sub(eye), z = d.dot(f); return [(d.dot(r) / z / tanH + 1) / 2, (1 - d.dot(u) / z / tanV) / 2]; };
-    // (the film is laid 1-2% larger than the screen, see below: fit that size)
-    const cs = SCREEN_CORNERS.map((c) => uv(new THREE.Vector3(c.x * 1.012, SCREEN.y + (c.y - SCREEN.y) * 1.02, c.z))), us = cs.map((p) => p[0]), vs = cs.map((p) => p[1]);
-    const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs);
-    const k = Math.min(Math.max(W / 16, H / 9), (W - 2 * m) / (16 * (u1 - u0)), (bottom - top) / (9 * (v1 - v0)));
-    const pw = 16 * k, ph = 9 * k;
-    const clamp = (x, lo, hi) => Math.min(Math.max(x, lo), hi);
-    const ox = clamp((W - pw) / 2, m - u0 * pw, W - m - u1 * pw);
-    const oy = clamp((H - ph) / 2, top - v0 * ph, bottom - v1 * ph);
+    // where the picture sits: the same frame the 3D flight ends on (seatFrame)
+    const { uv, pw, ph, ox, oy } = seatFrame(i);
     for (const im of [lq, hd]) Object.assign(im.style, { left: ox + 'px', top: oy + 'px', width: pw + 'px', height: ph + 'px', right: 'auto', bottom: 'auto', objectFit: 'fill' });
     const proj = (c) => { const [a, b] = uv(c); return [ox + a * pw, oy + b * ph]; };
     // a touch larger than the screen, so the film covers the render's bright white screen edge
@@ -914,6 +934,9 @@ function resize() {
   composer.setSize(w, h);
   bloom.resolution.set(w / 2, h / 2);
   camera.aspect = w / h;
+  // sitting in a seat: keep the 3D on the render's frame for the new window shape
+  if (mode === 'seat' && current >= 0 && !anim) { const fr = seatFrame(current); camera.fov = fr.fov; shift.x = fr.shift.x; shift.y = fr.shift.y; }
+  applyShift();
   camera.updateProjectionMatrix();
   dirty = true;
 }
@@ -973,7 +996,9 @@ function frameLoop(now) {
       turnQ.identity().slerp(anim.turn, e);
       target.copy(camera.position).addScaledVector(dir.copy(anim.d0).applyQuaternion(turnQ), THREE.MathUtils.lerp(anim.r0, anim.r1, e));
       camera.fov = THREE.MathUtils.lerp(anim.f0, anim.f1, e);
+      shift.x = THREE.MathUtils.lerp(anim.s0.x, anim.s1.x, e); shift.y = THREE.MathUtils.lerp(anim.s0.y, anim.s1.y, e);
     }
+    applyShift();
     if (anim.step) anim.step(k);
     camera.updateProjectionMatrix();
     camera.lookAt(target);
