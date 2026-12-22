@@ -408,11 +408,14 @@ document.getElementById('seat-total').textContent = SEATS.length;
 // Scene's Standard seat: black leather, a thick cushion with a rounded front,
 // a tall back in two padded parts (lumbar, then a slightly wider upper part,
 // with the tufted seam between), dark wood armrest tops on black legs.
+// The back's height matches the Blender seat the renders use, so the
+// seats in front look the same in 3D as in the seat photos.
+const BACK_TOP = 1.02;   // matched by eye to the seat-fixed renders (B15: row A backs line up)
 const body = mergeGeometries([
   new RoundedBoxGeometry(0.52, 0.17, 0.5, 3, 0.075).translate(0, 0.46, -0.03),                // cushion
   new RoundedBoxGeometry(0.5, 0.44, 0.15, 3, 0.065).rotateX(-0.14).translate(0, 0.79, 0.24),  // lumbar
-  new RoundedBoxGeometry(0.55, 0.4, 0.17, 3, 0.08).rotateX(-0.14).translate(0, 1.19, 0.3),    // upper back
-  new THREE.CylinderGeometry(0.07, 0.07, 0.55, 12).toNonIndexed().rotateZ(Math.PI / 2).translate(0, 0.2, 0.01).rotateX(-0.14).translate(0, 1.19, 0.3),   // rolled top edge
+  new RoundedBoxGeometry(0.55, 0.4, 0.17, 3, 0.08).rotateX(-0.14).translate(0, BACK_TOP, 0.3),    // upper back
+  new THREE.CylinderGeometry(0.07, 0.07, 0.55, 12).toNonIndexed().rotateZ(Math.PI / 2).translate(0, 0.2, 0.01).rotateX(-0.14).translate(0, BACK_TOP, 0.3),   // rolled top edge
 ]);
 const frame = mergeGeometries([                         // black metal legs and arm stalks
   new THREE.BoxGeometry(0.05, 0.28, 0.34).toNonIndexed().translate(-0.31, 0.5, 0.05),
@@ -785,8 +788,12 @@ const real = (() => {
     });
     btnReal.hidden = true; btn3d.hidden = true;
   }
+  // leaving a seat: fade the photo out over the 3D (the camera starts moving under
+  // it), instead of cutting to the 3D in one frame
+  let hideT = 0;
   function hide() {
-    showing = null; pending = null; covering = false; glowOn = false; clearTimeout(coverT); box.classList.remove('in'); box.hidden = true; dirty = true;
+    showing = null; pending = null; covering = false; glowOn = false; clearTimeout(coverT); box.classList.remove('in'); dirty = true;
+    clearTimeout(hideT); hideT = setTimeout(() => { if (!showing && !pending) box.hidden = true; }, 450);
     btn3d.hidden = true; btnReal.hidden = true;
   }
   function preloadNeighbours(i) {
