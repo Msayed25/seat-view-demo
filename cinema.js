@@ -453,7 +453,7 @@ function paint() {
     let c = s.status === 'taken' ? SEAT_COLOR.taken : SEAT_COLOR.free;
     if (picked.has(i)) c = SEAT_COLOR.picked;
     if (i === hover && s.status !== 'taken' && !picked.has(i)) c = SEAT_COLOR.hover;
-    if (i === current && mode === 'seat') c = SEAT_COLOR.glow;
+    if (i === current && mode === 'seat' && !beside) c = SEAT_COLOR.glow;   // (no yellow block in front of you when it is the next seat)
     // while looking from a seat, the rest of the hall dims so that seat stands out
     else if (mode === 'seat') c = dimmed.copy(c).multiplyScalar(0.4);
     bodies.setColorAt(i, c);
@@ -471,6 +471,7 @@ composer.addPass(new OutputPass());
 
 // ---------- camera moves ----------
 let mode = 'hall';               // 'hall' | 'seat'
+let beside = false;              // the last move was from one seat to another near by
 const look = { yaw: 0, pitch: 0 };
 const target = new THREE.Vector3();
 const VIEWS = {
@@ -555,10 +556,59 @@ function applyShift() {
   camera.setViewOffset(W, H, -shift.x, -shift.y, W, H);
 }
 
+// Moving to a nearby seat should feel like standing up, stepping across and sitting
+// down again. What gives that feeling is the row in front: its seat backs show along
+// the bottom of the view, sink away as you rise, and come back up as you sit down.
+// From most rows they stay just below the window, so for the length of the move
+// (only then) that row is raised until its backs peek in at the bottom. Sitting still,
+// every seat is at its real height and the picture is the seat's own render.
+const PEEK = 0.045;                 // how far they reach into the window (share of its height)
+const backTop = (() => {            // the highest point of a seat's back
+  const p = body.attributes.position;
+  let m = 0;
+  for (let j = 1; j < p.count; j++) if (p.getY(j) > p.getY(m)) m = j;
+  return { y: p.getY(m), z: p.getZ(m) };
+})();
+const rowLift = HALL.rows.map(() => ({ now: 0, want: 0 }));
+let settle = null;                  // after landing: { row, from, to, start }, letting them sink again
+// how much the row in front of seat i has to rise for its backs to reach `peek` into the window
+function liftToPeek(i, peek = PEEK) {
+  const row = HALL.rows[SEATS[i].rowIndex - 1];
+  if (!row) return 0;
+  const { eye, f, u, tanV, ph, oy } = seatFrame(i);
+  const q = tanV * (1 - 2 * (innerHeight * (1 - peek) - oy) / ph);
+  const z = row.z + backTop.z;
+  const d = new THREE.Vector3(f.x * (eye.z - z) / -f.z, row.y + backTop.y - eye.y, z - eye.z);
+  return THREE.MathUtils.clamp((q * d.dot(f) - d.dot(u)) / (u.y - q * f.y), 0, 0.35);
+}
+const liftM = new THREE.Matrix4();
+function liftRows(now) {
+  const dt = Math.min(0.05, (now - (liftRows.t || now)) / 1000);
+  liftRows.t = now;
+  if (settle && now >= settle.start) {
+    const q = Math.min(1, (now - settle.start) / 320);
+    rowLift[settle.row].want = q < 1 ? THREE.MathUtils.lerp(settle.from, settle.to, THREE.MathUtils.smoothstep(q, 0, 1)) : 0;
+    if (q >= 1) { rowLift[settle.row].now = 0; placeRow(settle.row); settle = null; }   // (they are out of the window by now)
+  }
+  rowLift.forEach((l, r) => {
+    if (l.now === l.want) return;
+    const step = 2.5 * dt;          // m per frame: quick, but never a jump, also when a move is interrupted
+    l.now += THREE.MathUtils.clamp(l.want - l.now, -step, step);
+    placeRow(r);
+  });
+}
+function placeRow(r) {
+  SEATS.forEach((s, i) => { if (s.rowIndex === r) bodies.setMatrixAt(i, liftM.makeTranslation(s.x, s.y + rowLift[r].now, s.z)); });
+  bodies.instanceMatrix.needsUpdate = true;
+  dirty = true;
+}
+
 function flyTo(pos, tgt, fov, dur = 1.6, done) {
   anim = { p0: camera.position.clone(), p1: pos.clone(), t0: target.clone(), t1: tgt.clone(), f0: camera.fov, f1: fov, start: performance.now(), dur: dur * 1000, done, arc: flyTo.arc !== false, step: flyTo.step,
-    s0: { ...shift }, s1: flyTo.shift || { x: 0, y: 0 } };
-  flyTo.shift = null;
+    s0: { ...shift }, s1: flyTo.shift || { x: 0, y: 0 }, backs: flyTo.backs || null };
+  flyTo.shift = null; flyTo.backs = null; settle = null;
+  rowLift.forEach((l) => { l.want = 0; });
+  if (anim.backs) anim.start += 90;     // the photo starts to clear first, then you stand up
   // turn the view direction evenly over the flight; moving the look-at point in a
   // straight line packs the turn into the last moment when it ends close to the
   // camera (seat views look 1 m ahead), so the front rows tilted up with a jolt
@@ -603,14 +653,16 @@ function showHall(view = 'hall') {
 
 function showSeat(i) {
   if (i < 0) return;
+  const from = mode === 'seat' ? current : -1;
+  const eye = seatEye(i);
+  const far = camera.position.distanceTo(eye) > 6;
+  beside = !far && from >= 0 && from !== i;
   mode = 'seat';
   current = i;
   look.yaw = 0; look.pitch = 0;
   document.body.classList.add('in-seat');
   updateBar();
   paint();
-  const eye = seatEye(i);
-  const far = camera.position.distanceTo(eye) > 6;
   // the flight ends on exactly the picture the render shows (same size, same place)
   const fr = seatFrame(i);
   real.hide();
@@ -622,8 +674,10 @@ function showSeat(i) {
   // takes over when the camera arrives (no fade, no zoom)
   clearTimeout(showSeat.t);
   flyTo.shift = fr.shift;
+  if (beside) {
+    flyTo.backs = { r0: SEATS[from].rowIndex - 1, h0: liftToPeek(from), r1: SEATS[i].rowIndex - 1, h1: liftToPeek(i), rest: liftToPeek(i, -0.012), a: SEATS[from].rowIndex, b: SEATS[i].rowIndex };
+  }
   flyTo(eye, seatTarget(i), fr.fov, dur, () => { if (current === i) real.show(id); });
-  real.preloadNeighbours(i);
   setViewButtons(null);
 }
 
@@ -785,23 +839,27 @@ const real = (() => {
       // phones stop drawing the 3D behind the picture to save battery; computers keep
       // drawing, because stopping and restarting it makes the film skip for a moment
       clearTimeout(coverT); coverT = setTimeout(() => { covering = mobile && showing === id; }, 400);
+      // only now get the neighbouring seats' photos ready: preparing a photo holds the
+      // picture for a moment (about 0.1 s), which showed as a hitch while the camera moved
+      clearTimeout(nextT); nextT = setTimeout(() => { if (showing === id) preloadNeighbours(current); }, 700);
     });
     btnReal.hidden = true; btn3d.hidden = true;
   }
   // leaving a seat: fade the photo out over the 3D (the camera starts moving under
   // it), instead of cutting to the 3D in one frame
-  let hideT = 0;
+  let hideT = 0, nextT = 0;
   function hide() {
+    clearTimeout(nextT);
     showing = null; pending = null; covering = false; glowOn = false; clearTimeout(coverT); box.classList.remove('in'); dirty = true;
     clearTimeout(hideT); hideT = setTimeout(() => { if (!showing && !pending) box.hidden = true; }, 450);
     btn3d.hidden = true; btnReal.hidden = true;
   }
   function preloadNeighbours(i) {
     const s = SEATS[i];
-    for (const d of [-1, 1]) {
+    [-1, 1].forEach((d, n) => {
       const j = SEATS.findIndex((t) => t.row === s.row && t.number === s.number + d);
-      if (j >= 0) setTimeout(() => load(SEATS[j].id), 400);
-    }
+      if (j >= 0) setTimeout(() => load(SEATS[j].id), n * 250);
+    });
   }
   // put the film exactly over the screen in the render: project the screen's
   // corners with the render's camera, then warp the video onto them
@@ -989,7 +1047,7 @@ const turnQ = new THREE.Quaternion();
 
 function frameLoop(now) {
   if (anim) {
-    const k = Math.min(1, (now - anim.start) / anim.dur);
+    const k = THREE.MathUtils.clamp((now - anim.start) / anim.dur, 0, 1);
     if (anim.path) {
       const e = 0.5 - Math.cos(Math.PI * k) / 2;        // gentle start and end, no stops in between
       anim.path.P.getPoint(e, camera.position);
@@ -1004,6 +1062,22 @@ function frameLoop(now) {
       target.copy(camera.position).addScaledVector(dir.copy(anim.d0).applyQuaternion(turnQ), THREE.MathUtils.lerp(anim.r0, anim.r1, e));
       camera.fov = THREE.MathUtils.lerp(anim.f0, anim.f1, e);
       shift.x = THREE.MathUtils.lerp(anim.s0.x, anim.s1.x, e); shift.y = THREE.MathUtils.lerp(anim.s0.y, anim.s1.y, e);
+      const b = anim.backs;
+      if (b && b.r0 === b.r1) { if (b.r0 >= 0) rowLift[b.r0].want = THREE.MathUtils.lerp(b.h0, b.h1, e); }
+      else if (b) {                     // to another row: the one in front changes on the way
+        const { smoothstep: st, lerp } = THREE.MathUtils, back = b.b > b.a;
+        rowLift.forEach((l, r) => {
+          // the backs the camera passes over (a seat's own back is higher than the eyes) dip
+          // out of its way: before it sets off when they are behind it, while standing up when in front
+          const over = r >= Math.min(b.a, b.b) && r < Math.max(b.a, b.b);
+          if (!over && r !== b.r0 && r !== b.r1) return;
+          const h0 = r === b.r0 ? b.h0 : 0, h1 = r === b.r1 ? b.h1 : 0, mid = over ? -0.35 : 0;
+          l.want = k < 0.52 ? lerp(h0, mid, over && back ? 1 : over ? st(k, 0.05, 0.45) : st(k, 0.3, 0.5))
+            : over && !back ? (k < 1 ? mid : 0) : lerp(mid, h1, st(k, 0.55, 0.8));
+        });
+      }
+      // sitting down: once the photo has come in over them, the backs sink out of the window
+      if (b && k >= 1 && b.r1 >= 0 && b.h1 > 0) settle = { row: b.r1, from: b.h1, to: b.rest, start: now + 260 };
     }
     applyShift();
     if (anim.step) anim.step(k);
@@ -1025,8 +1099,9 @@ function frameLoop(now) {
   const outside = camera.position.y > CEIL - 0.2 || camera.position.z > BACK - 0.1 || Math.abs(camera.position.x) > HALF_W;
   hide.ceiling.forEach((o) => { o.visible = !outside; });
   hide.back.forEach((o) => { o.visible = camera.position.z < BACK - 0.1; });
+  liftRows(now);
   if (anim) dirty = true;
-  if (dirty && (!real.covering || anim)) {
+  if (dirty && (!real.covering || anim || settle)) {
     const t0 = performance.now();
     composer.render();
     adapt(performance.now() - t0, now);
