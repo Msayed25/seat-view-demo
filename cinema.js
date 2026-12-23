@@ -681,11 +681,12 @@ function showSeat(i) {
   setViewButtons(null);
 }
 
+// the free seat closest to the middle of row G: about two thirds of the way back,
+// where the screen fills the view without looking up
 function bestSeat() {
-  const row = HALL.rows[5];
   const mid = (HALL.width + 1) / 2;
   let best = -1, d = 1e9;
-  SEATS.forEach((s, i) => { const k = Math.abs(s.col - mid) + (s.status === 'taken' ? 100 : 0) + Math.abs(s.rowIndex - 5) * 1.5; if (k < d) { d = k; best = i; } });
+  SEATS.forEach((s, i) => { const k = Math.abs(s.col - mid) + (s.status === 'taken' ? 100 : 0) + Math.abs(s.rowIndex - 6) * 1.5; if (k < d) { d = k; best = i; } });
   return best;
 }
 
